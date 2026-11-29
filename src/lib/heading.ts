@@ -20,8 +20,12 @@ const MIN_TRAVEL_M = 4;
 // A turn this sharp looks like a GPS glitch until a second reading agrees.
 const REVERSAL_DEG = 100;
 const CONFIRMATIONS = 2;
-// How far each accepted reading pulls the shown heading (0..1).
+// How far each accepted reading pulls the shown heading (0..1). At driving
+// speed the device's course is steady and a car turns fast, so it's trusted
+// almost fully; slower, GPS course wobbles more.
 const SMOOTHING = 0.5;
+const SMOOTHING_FAST = 0.9;
+const FAST_SPEED = 4;
 
 /**
  * Turns noisy GPS fixes into a steady direction of travel. Small changes are
@@ -88,7 +92,8 @@ export function createHeadingFilter() {
         return heading;
       }
       pending = undefined;
-      return (heading = norm(heading + turn * SMOOTHING));
+      const k = fromDevice && (speed ?? 0) > FAST_SPEED ? SMOOTHING_FAST : SMOOTHING;
+      return (heading = norm(heading + turn * k));
     },
     reset() {
       recent = [];

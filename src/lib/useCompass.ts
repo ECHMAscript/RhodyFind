@@ -1,55 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
+import { createCompass, type Compass } from './compassStore';
 
-/**
- * The phone's compass: which way it's pointing, many times a second. This is
- * what makes the arrow turn the instant you turn (as in Google Maps); GPS only
- * knows your direction after you've walked a few meters that way.
- *
- * Readings skip React: the map subscribes and turns the arrow directly.
- */
-export type Compass = {
-  /** Called with each reading, in degrees clockwise from north. Returns an unsubscribe. */
-  subscribe(fn: (deg: number) => void): () => void;
-  /** The last reading and when it came (Date.now()), if any. */
-  latest(): { deg: number; at: number } | undefined;
-};
-
-// How strongly each reading pulls the shown direction (0..1). Readings come
-// ~60 times a second, so at 0.55 a turn is 80% shown after two readings
-// (~33 ms) and all there within ~80 ms, while the compass's own jitter of a
-// degree or two is still smoothed away.
-const SMOOTHING = 0.55;
-
-function createCompass() {
-  const listeners = new Set<(deg: number) => void>();
-  let last: { deg: number; at: number } | undefined;
-  // Smoothed as a unit vector, so 359 -> 1 degrees averages to 0, not 180.
-  let vx = 0;
-  let vy = 0;
-  return {
-    compass: {
-      subscribe(fn: (deg: number) => void) {
-        listeners.add(fn);
-        return () => void listeners.delete(fn);
-      },
-      latest: () => last,
-    } as Compass,
-    push(deg: number) {
-      const r = (deg * Math.PI) / 180;
-      const fresh = !last || Date.now() - last.at > 1000;
-      vx = fresh ? Math.sin(r) : vx + (Math.sin(r) - vx) * SMOOTHING;
-      vy = fresh ? Math.cos(r) : vy + (Math.cos(r) - vy) * SMOOTHING;
-      const shown = ((Math.atan2(vx, vy) * 180) / Math.PI + 360) % 360;
-      last = { deg: shown, at: Date.now() };
-      for (const fn of listeners) fn(shown);
-    },
-    reset() {
-      last = undefined;
-    },
-  };
-}
+export type { Compass } from './compassStore';
 
 /**
  * Compass heading from a device orientation (alpha, beta, gamma in degrees,
@@ -89,9 +43,15 @@ type OrientationEvt = DeviceOrientationEvent & { webkitCompassHeading?: number }
  * Route); elsewhere it does nothing.
  */
 export function requestCompassPermission() {
-  if (Platform.OS !== 'web' || typeof DeviceOrientationEvent === 'undefined') return;
-  const req = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
-  if (typeof req === 'function') req.call(DeviceOrientationEvent).catch(() => {});
+  if (Platform.OS !== 'web') return;
+  // Orientation (the compass) and motion (stop detection) are separate asks.
+  for (const Evt of [
+    typeof DeviceOrientationEvent === 'undefined' ? undefined : DeviceOrientationEvent,
+    typeof DeviceMotionEvent === 'undefined' ? undefined : DeviceMotionEvent,
+  ]) {
+    const req = (Evt as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission;
+    if (typeof req === 'function') req.call(Evt).catch(() => {});
+  }
 }
 
 /** Streams compass readings while `enabled` (live navigation). */
@@ -122,7 +82,21 @@ export function useCompass(enabled: boolean): Compass {
       const absolute = 'ondeviceorientationabsolute' in window;
       const type = absolute ? 'deviceorientationabsolute' : 'deviceorientation';
       window.addEventListener(type, onOrientation);
-      return () => window.removeEventListener(type, onOrientation);
+      // Motion: acceleration without gravity where the phone gives it; else
+      // with gravity, minus gravity's pull.
+      const onMotion = (e: DeviceMotionEvent) => {
+        const a = e.acceleration;
+        if (a && a.x != null && a.y != null && a.z != null) store.shake(Math.hypot(a.x, a.y, a.z));
+        else {
+          const g = e.accelerationIncludingGravity;
+          if (g && g.x != null && g.y != null && g.z != null) store.shake(Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81));
+        }
+      };
+      window.addEventListener('devicemotion', onMotion);
+      return () => {
+        window.removeEventListener(type, onOrientation);
+        window.removeEventListener('devicemotion', onMotion);
+      };
     }
 
     let sub: Location.LocationSubscription | undefined;

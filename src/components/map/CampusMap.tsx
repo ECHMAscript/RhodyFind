@@ -28,6 +28,7 @@ export const CampusMap = memo(function CampusMap({
   showParking = false,
   compass,
   revealMode: _revealMode,
+  snapTo: _snapTo,
 }: CampusMapProps) {
   const user = userFix?.position;
   // While walking or standing, the arrow follows the compass (where the phone

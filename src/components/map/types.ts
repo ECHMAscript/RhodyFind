@@ -37,6 +37,8 @@ export type CampusMapProps = {
    * this mode races along it (web).
    */
   revealMode?: TravelMode;
+  /** The route ahead while the user is on it: the live dot is drawn on it (GPS runs a few meters to the side). */
+  snapTo?: LatLng[];
   /** Outline and color every parking lot around campus, with the listed lots' names shown. */
   showParking?: boolean;
   /** Navigating on the route: cut the drawn route at the moving dot, every frame (web). */

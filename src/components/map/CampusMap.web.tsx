@@ -6,9 +6,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CATEGORY_META, LOCATION_BY_ID, URI_CENTER, type CampusLocation, type IconName } from '@/data/locations';
 import { PARKING_AREAS, PARKING_KIND_META, type ParkingArea } from '@/data/parking';
 import { colors } from '@/theme';
-import { haversineMeters, type LatLng } from '@/lib/geo';
+import { bearingDeg, haversineMeters, type LatLng } from '@/lib/geo';
 import { angleDelta } from '@/lib/heading';
-import { predictPosition, smoothToward } from '@/lib/motion';
+import { advanceAlong, offset, predictDistance, projectOntoPath, smoothToward } from '@/lib/motion';
 import type { Compass } from '@/lib/useCompass';
 import type { LiveFix } from '@/lib/useWatchPosition';
 import { RouteReveal } from './RouteReveal.web';
@@ -186,12 +186,45 @@ function FitBounds({ points, bottomInset }: { points: L.LatLngTuple[]; bottomIns
 }
 
 const FOLLOW_ZOOM = 18;
+
+/**
+ * Where to draw the user now. On the route, the fix is placed on the route
+ * line (GPS is often several meters off to the side) and the predicted
+ * distance is walked along the line, so the dot follows its curves. Off it,
+ * the prediction runs straight ahead. On foot, the motion sensors' "stopped"
+ * signal freezes the prediction (lib/motion.ts).
+ */
+function whereNow(f: LiveFix, path: LatLng[] | undefined, compass: Compass | undefined): LatLng {
+  const now = Date.now();
+  const onFoot = (f.speed ?? 0) < COMPASS_MAX_SPEED;
+  const dist = predictDistance(f, now, onFoot ? compass?.stoppedAt() : undefined);
+  const on = path && projectOntoPath(path, f.position);
+  if (path && on && on.meters <= SNAP_MAX_M) {
+    if (dist <= 0) return on.point;
+    // Only predict forward along the route if heading that way.
+    const along = bearingDeg(path[on.index], path[Math.min(on.index + 1, path.length - 1)]);
+    if (f.heading !== undefined && Math.abs(angleDelta(along, f.heading)) > 90) return on.point;
+    return advanceAlong(path, on, dist);
+  }
+  return dist > 0 && f.heading !== undefined ? offset(f.position, f.heading, dist) : f.position;
+}
 // Faster than this (m/s, a brisk run) the arrow follows the GPS direction of
 // travel instead of the compass: on a bike or in a car the phone often isn't
 // pointing the way you're going.
 const COMPASS_MAX_SPEED = 3;
 // A compass that has gone quiet this long (ms) no longer steers the arrow.
 const COMPASS_STALE_MS = 1500;
+// In a vehicle the phone sits in a mount or a lap, pointing any which way, but
+// it turns with the car. So the arrow is the compass plus a learned offset
+// (GPS course minus compass): it turns the instant the car does, and GPS keeps
+// it pointing down the road. The offset is learned only while driving
+// straight (the compass turned less than this over the last second)...
+const STRAIGHT_DEG = 6;
+// ...a quarter of the way per fix, or all at once if it's this far off (the phone moved in its mount).
+const OFFSET_LEARN = 0.25;
+const OFFSET_RESET_DEG = 50;
+// The dot sits on the route line while it's within this of it (meters).
+const SNAP_MAX_M = 30;
 const NO_POINTS: L.LatLngTuple[] = [];
 
 /**
@@ -209,12 +242,15 @@ function LiveUser({
   bottomInset,
   frameListeners,
   compass,
+  snapTo,
 }: {
   fix: LiveFix;
   follow: boolean;
   onUserPan?: () => void;
   bottomInset: number;
   compass?: Compass;
+  /** The route ahead, while the user is on it: the dot is drawn on this line and moves along it. */
+  snapTo?: LatLng[];
   /** Called with the dot's position on every frame it moves (route lines trim to it). */
   frameListeners: Set<FrameListener>;
 }) {
@@ -234,6 +270,14 @@ function LiveUser({
   useEffect(() => {
     insetRef.current = bottomInset;
   }, [bottomInset]);
+  const snapRef = useRef(snapTo);
+  useEffect(() => {
+    snapRef.current = snapTo;
+  }, [snapTo]);
+  const compassRef = useRef(compass);
+  useEffect(() => {
+    compassRef.current = compass;
+  }, [compass]);
 
   // Rotate the heading arrow in place instead of building a new icon. The
   // angle keeps counting past 360 so it always turns the short way: 350 -> 10
@@ -255,18 +299,43 @@ function LiveUser({
     arrow.style.transition = fromCompass ? 'none' : 'transform .3s linear';
     arrow.style.transform = `rotate(${next}deg)`;
   }, []);
-  const compassInCharge = useCallback(() => {
+  // Vehicle mode: GPS course minus compass, and the compass over the last second.
+  const vehicleOffset = useRef<number | undefined>(undefined);
+  const recentCompass = useRef<{ at: number; deg: number }[]>([]);
+  const compassFresh = useCallback(() => {
     const c = compass?.latest();
-    return !!c && Date.now() - c.at < COMPASS_STALE_MS && (fixRef.current.speed ?? 0) < COMPASS_MAX_SPEED;
+    return !!c && Date.now() - c.at < COMPASS_STALE_MS;
   }, [compass]);
   useEffect(() => {
-    if (compassInCharge()) return;
-    turnArrow(fix.heading, false);
-  }, [fix.heading, fix.speed, compassInCharge, turnArrow]);
+    const fast = (fix.speed ?? 0) >= COMPASS_MAX_SPEED;
+    if (!compassFresh()) {
+      vehicleOffset.current = undefined;
+      turnArrow(fix.heading, false);
+      return;
+    }
+    if (!fast) return; // walking: the compass alone steers
+    if (fix.heading === undefined) return;
+    const c = compass!.latest()!.deg;
+    const target = angleDelta(c, fix.heading);
+    const hist = recentCompass.current;
+    const straight = hist.length < 2 || Math.abs(angleDelta(hist[0].deg, hist[hist.length - 1].deg)) < STRAIGHT_DEG;
+    const prev = vehicleOffset.current;
+    if (prev === undefined || Math.abs(angleDelta(prev, target)) > OFFSET_RESET_DEG) {
+      if (straight || prev === undefined) vehicleOffset.current = target;
+    } else if (straight) {
+      vehicleOffset.current = prev + angleDelta(prev, target) * OFFSET_LEARN;
+    }
+    turnArrow((c + (vehicleOffset.current ?? target) + 360) % 360, true);
+  }, [fix.heading, fix.speed, compass, compassFresh, turnArrow]);
   useEffect(() => {
     if (!compass) return;
     return compass.subscribe((deg) => {
+      const now = Date.now();
+      const hist = recentCompass.current;
+      hist.push({ at: now, deg });
+      while (hist.length && now - hist[0].at > 1000) hist.shift();
       if ((fixRef.current.speed ?? 0) < COMPASS_MAX_SPEED) turnArrow(deg, true);
+      else if (vehicleOffset.current !== undefined) turnArrow((deg + vehicleOffset.current + 360) % 360, true);
     });
   }, [compass, turnArrow]);
 
@@ -293,7 +362,7 @@ function LiveUser({
     const frame = (now: number) => {
       const frameMs = Math.min(now - last, 100);
       last = now;
-      const target = predictPosition(fixRef.current, Date.now());
+      const target = whereNow(fixRef.current, snapRef.current, compassRef.current);
       const next = shown ? smoothToward(shown, target, frameMs) : target;
       const moved = !shown || next.lat !== shown.lat || next.lng !== shown.lng;
       shown = next;
@@ -499,6 +568,7 @@ export const CampusMap = memo(function CampusMap({
   showParking = false,
   compass,
   revealMode,
+  snapTo,
 }: CampusMapProps) {
   // While a new route draws itself in, the reveal draws its own copy of the line.
   const [revealing, setRevealing] = useState(false);
@@ -575,6 +645,7 @@ export const CampusMap = memo(function CampusMap({
           bottomInset={bottomInset}
           frameListeners={frameListeners}
           compass={compass}
+          snapTo={snapTo}
         />
       )}
     </MapContainer>

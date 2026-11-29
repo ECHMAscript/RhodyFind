@@ -63,6 +63,16 @@ const LOOKAHEAD_METERS = 300;
 const DRIVING_SPEED = 8;
 const REROUTE_AFTER_FIXES = 2;
 const REROUTE_COOLDOWN_MS = 3000;
+// In a car or the shuttle a missed turn takes you 13+ m away every second, so
+// waiting for 30 m and two fixes meant ~3 s of driving the wrong way. Vehicles
+// use a tighter limit, count as off the route on the first fix that's both
+// this far off and heading away from it (just past the turn), and reroute at once.
+const OFF_ROUTE_METERS_VEHICLE = 20;
+const MAX_GPS_SLACK_VEHICLE = 35;
+const VEHICLE_DRIFT_METERS = 10;
+const VEHICLE_DRIFT_DEG = 40;
+const VEHICLE_MIN_SPEED = 3;
+const REROUTE_COOLDOWN_VEHICLE_MS = 1200;
 // Farther than this from the route, the user is clearly not on campus yet.
 const FAR_AWAY_METERS = 1500;
 
@@ -180,21 +190,23 @@ export default function MapScreen() {
   }, [user, activeRoute, cum, progressSegment, fix?.speed]);
   // Don't call a fix "off route" just because the GPS itself is fuzzy.
   const onFoot = mode === 'walk' || mode === 'skate';
+  const inVehicle = mode === 'drive' || mode === 'shuttle';
   const offRouteLimit = onFoot
     ? Math.max(OFF_ROUTE_METERS_ON_FOOT, Math.min(fix?.accuracy ?? 0, MAX_GPS_SLACK_ON_FOOT))
-    : Math.max(OFF_ROUTE_METERS, Math.min(fix?.accuracy ?? 0, 60));
+    : inVehicle
+      ? Math.max(OFF_ROUTE_METERS_VEHICLE, Math.min(fix?.accuracy ?? 0, MAX_GPS_SLACK_VEHICLE))
+      : Math.max(OFF_ROUTE_METERS, Math.min(fix?.accuracy ?? 0, 60));
   const farAway = !!track && track.meters >= FAR_AWAY_METERS;
   // The route's direction where the user is on it, and whether they're
   // walking away from it (cutting across a lawn, a wrong turn).
   const routeBearing = track && activeRoute ? routeBearingAt(activeRoute.coords, track.point, track.segment) : undefined;
   const travelHeading = fix ? movingHeading(fix, mode) : undefined;
+  const headingAway = (deg: number) =>
+    travelHeading !== undefined && routeBearing !== undefined && Math.abs(angleDelta(routeBearing, travelHeading)) > deg;
   const drifting =
-    onFoot &&
     !!track &&
-    track.meters > DRIFT_METERS &&
-    travelHeading !== undefined &&
-    routeBearing !== undefined &&
-    Math.abs(angleDelta(routeBearing, travelHeading)) > DRIFT_DEG;
+    ((onFoot && track.meters > DRIFT_METERS && headingAway(DRIFT_DEG)) ||
+      (inVehicle && (fix?.speed ?? 0) > VEHICLE_MIN_SPEED && track.meters > VEHICLE_DRIFT_METERS && headingAway(VEHICLE_DRIFT_DEG)));
   const onRoute = !!track && track.meters <= offRouteLimit && !drifting;
 
   // Meters left along the route from the user's spot on it (to the end, and to the end of a step).
@@ -248,7 +260,8 @@ export default function MapScreen() {
       } else if (offRoute) {
         const n = offFixes + 1;
         const r =
-          n >= REROUTE_AFTER_FIXES && fix.time - lastRerouteAt >= REROUTE_COOLDOWN_MS
+          n >= (inVehicle ? 1 : REROUTE_AFTER_FIXES) &&
+          fix.time - lastRerouteAt >= (inVehicle ? REROUTE_COOLDOWN_VEHICLE_MS : REROUTE_COOLDOWN_MS)
             ? findRoute(fix.position, to, mode, { heading: movingHeading(fix, mode) })
             : null;
         if (r) {
@@ -557,6 +570,7 @@ export default function MapScreen() {
       route={routeShown}
       highlight={highlight}
       userFix={farAway ? undefined : shownFix}
+      snapTo={live ? routeShown : undefined}
       compass={farAway ? undefined : compass}
       trimRouteToUser={live}
       follow={follow}
