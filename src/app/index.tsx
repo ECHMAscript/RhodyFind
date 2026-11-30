@@ -4,6 +4,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Header } from '@/components/Header';
+import { EventTicket, Pennants } from '@/components/CampusLife';
+import { CLUBS, isOngoing, upcomingEvents, withinDays } from '@/data/campusLife';
 import { LocationField } from '@/components/LocationField';
 import { TravelModes } from '@/components/TravelModes';
 import { CATEGORY_META, QUICK_CATEGORIES, type Category, type IconName } from '@/data/locations';
@@ -320,6 +322,9 @@ export default function Home() {
             </View>
           )}
 
+          {/* Get involved: clubs and what's coming up */}
+          <GetInvolved mobile={mobile} />
+
           {/* Around campus */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Around campus</Text>
@@ -369,8 +374,83 @@ export default function Home() {
   );
 }
 
+/** The Clubs & Events section: a navy banner strung with pennants, and the next few events as tickets. */
+function GetInvolved({ mobile }: { mobile: boolean }) {
+  const [now] = useState(() => Date.now());
+  const upcoming = useMemo(() => upcomingEvents(now), [now]);
+  const week = upcoming.filter((e) => withinDays(e, 7, now) && !isOngoing(e, now)).length;
+  // What's coming up next (not the drives that have been running for weeks).
+  const fresh = upcoming.filter((e) => !isOngoing(e, now));
+  const next = (fresh.length ? fresh : upcoming).slice(0, mobile ? 2 : 3);
+  return (
+    <View style={[styles.involved, mobile && styles.involvedMobile]}>
+      <Pennants count={mobile ? 9 : 20} />
+      <View style={[styles.involvedText, mobile && { width: 'auto' }]}>
+        <Text style={styles.involvedKicker}>CLUBS & EVENTS</Text>
+        <Text style={[styles.involvedTitle, mobile && { fontSize: 26 }]}>Get involved at URI</Text>
+        <Text style={styles.involvedSub}>
+          {CLUBS.length} student clubs and {week} events this week, from meetings and socials to fundraisers and free food.
+        </Text>
+        <View style={styles.involvedButtons}>
+          <Pressable
+            onPress={() => router.push('/clubs')}
+            style={({ hovered }: any) => [styles.involvedBtn, styles.involvedBtnPrimary, hovered && { opacity: 0.9 }]}
+            accessibilityRole="button"
+          >
+            <MaterialCommunityIcons name="ticket" size={16} color={colors.navy} />
+            <Text style={[styles.involvedBtnText, { color: colors.navy }]}>See events</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/clubs?tab=clubs')}
+            style={({ hovered }: any) => [styles.involvedBtn, hovered && { backgroundColor: 'rgba(255,255,255,0.16)' }]}
+            accessibilityRole="button"
+          >
+            <MaterialCommunityIcons name="flag-variant" size={16} color={colors.white} />
+            <Text style={styles.involvedBtnText}>Browse clubs</Text>
+          </Pressable>
+        </View>
+      </View>
+      <View style={styles.involvedEvents}>
+        {next.map((e) => (
+          <EventTicket key={e.id} event={e} compact onPress={() => router.push('/clubs')} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
+  involved: {
+    flexDirection: 'row',
+    gap: 22,
+    padding: 26,
+    paddingTop: 50,
+    marginTop: 8,
+    borderRadius: radius.xl,
+    backgroundColor: colors.navy,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  involvedMobile: { flexDirection: 'column', padding: 16, paddingTop: 46, gap: 16 },
+  involvedText: { width: 330, gap: 8, justifyContent: 'center' },
+  involvedKicker: { color: colors.keaney, fontSize: 12, fontWeight: '800', letterSpacing: 3 },
+  involvedTitle: { color: colors.white, fontSize: 32, fontWeight: '900', letterSpacing: -0.5 },
+  involvedSub: { color: 'rgba(255,255,255,0.85)', fontSize: 15, lineHeight: 22 },
+  involvedButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
+  involvedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 42,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.5)',
+  },
+  involvedBtnPrimary: { backgroundColor: colors.white, borderColor: colors.white },
+  involvedBtnText: { color: colors.white, fontWeight: '800', fontSize: 14 },
+  involvedEvents: { flex: 1, gap: 10 },
   hero: { height: 420, alignItems: 'center', paddingTop: 54, paddingHorizontal: 24 },
   heroMobile: { height: 330, paddingTop: 34 },
   heroTitle: { color: colors.white, fontSize: 48, fontWeight: '800', textAlign: 'center', letterSpacing: -1 },

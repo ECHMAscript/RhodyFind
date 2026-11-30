@@ -43,7 +43,8 @@
     "build:pages": "expo export -p web && cp dist/index.html dist/404.html",
     "test:cpp": "make -C cpp test",
     "bench:cpp": "make -C cpp bench",
-    "build:wasm": "make -C cpp wasm"
+    "build:wasm": "make -C cpp wasm",
+    "build:campus-life": "node scripts/build-campus-life.mjs"
   },
   "private": true
 }
