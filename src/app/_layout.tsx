@@ -22,6 +22,7 @@ export default function RootLayout() {
         <Stack.Screen name="place/[id]" options={{ title: 'Place · RhodyFind' }} />
         <Stack.Screen name="menu/[id]" options={{ title: 'Menu · RhodyFind' }} />
         <Stack.Screen name="clubs" options={{ title: 'Clubs & Events · RhodyFind' }} />
+        <Stack.Screen name="health" options={{ title: 'Health Services · RhodyFind' }} />
       </Stack>
     </>
   );

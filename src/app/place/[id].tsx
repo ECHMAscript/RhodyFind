@@ -35,7 +35,7 @@ const ACCENT = { coral: '#F08A5D', teal: '#0F8F7E', orange: '#E2703A', blue: '#2
 // The neon pink of the menu pages, for the buttons that open them.
 const MENU_PINK = '#FF2E93';
 
-const SERVICE_CATEGORIES: Category[] = ['dining', 'store', 'worship', 'parking'];
+const SERVICE_CATEGORIES: Category[] = ['dining', 'store', 'worship', 'parking', 'health'];
 
 type Tile = { icon: IconName; color: string; label: string; value?: string; url?: string };
 
@@ -183,6 +183,16 @@ export default function PlaceScreen() {
                   >
                     <MaterialCommunityIcons name="silverware-fork-knife" size={18} color={MENU_PINK} />
                     <Text style={styles.menuButtonText}>View menu</Text>
+                  </Pressable>
+                )}
+                {details?.guide && (
+                  <Pressable
+                    style={({ hovered }: any) => [styles.guideButton, hovered && { opacity: 0.9 }]}
+                    onPress={() => router.push(details.guide!.href)}
+                    accessibilityRole="button"
+                  >
+                    <MaterialCommunityIcons name="heart-pulse" size={18} color={colors.white} />
+                    <Text style={styles.guideButtonText}>{details.guide.label}</Text>
                   </Pressable>
                 )}
                 {shareNote && <Text style={styles.shareNote}>{shareNote}</Text>}
@@ -705,6 +715,8 @@ const styles = StyleSheet.create({
   iconButtonHover: { backgroundColor: '#D6E8FA' },
   menuButton: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 50, paddingHorizontal: 20, borderRadius: radius.pill, backgroundColor: '#111', borderWidth: 2, borderColor: MENU_PINK },
   menuButtonHover: { backgroundColor: '#222' },
+  guideButton: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 50, paddingHorizontal: 20, borderRadius: radius.pill, backgroundColor: colors.navy, borderWidth: 2, borderColor: colors.keaney },
+  guideButtonText: { color: colors.white, fontWeight: '800', fontSize: 16 },
   menuButtonText: { color: colors.white, fontWeight: '800', fontSize: 16 },
   pricesCard: { gap: 14 },
   parkFacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

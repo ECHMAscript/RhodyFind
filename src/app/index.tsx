@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { Header } from '@/components/Header';
 import { EventTicket, Pennants } from '@/components/CampusLife';
 import { CLUBS, isOngoing, upcomingEvents, withinDays } from '@/data/campusLife';
+import { SERVICES, statusOf } from '@/data/healthServices';
 import { LocationField } from '@/components/LocationField';
 import { TravelModes } from '@/components/TravelModes';
 import { CATEGORY_META, QUICK_CATEGORIES, type Category, type IconName } from '@/data/locations';
@@ -325,6 +326,9 @@ export default function Home() {
           {/* Get involved: clubs and what's coming up */}
           <GetInvolved mobile={mobile} />
 
+          {/* Health Services: open or not, and the way to the guide */}
+          <HealthCard mobile={mobile} />
+
           {/* Around campus */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Around campus</Text>
@@ -371,6 +375,39 @@ export default function Home() {
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+/** A slim card: is Health Services open, with links to the guide and to call. */
+function HealthCard({ mobile }: { mobile: boolean }) {
+  const [now] = useState(() => Date.now());
+  const status = statusOf(SERVICES[0], now);
+  return (
+    <Pressable
+      onPress={() => router.push('/health')}
+      style={({ hovered }: any) => [styles.health, mobile && styles.healthMobile, hovered && { transform: [{ translateY: -2 }] }]}
+      accessibilityRole="button"
+      accessibilityLabel={`Health Services guide. ${status.open ? 'Open now' : 'Closed now'}, ${status.text}`}
+    >
+      <View style={styles.healthIcon}>
+        <MaterialCommunityIcons name="heart-pulse" size={28} color={colors.white} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={styles.healthTitle}>Health Services</Text>
+        <View style={styles.healthStatus}>
+          <View style={[styles.healthDot, { backgroundColor: status.open ? '#0F8F7E' : '#D62839' }]} />
+          <Text style={[styles.healthState, { color: status.open ? '#0F8F7E' : '#D62839' }]}>{status.open ? 'Open now' : 'Closed now'}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>
+            {status.text}
+          </Text>
+        </View>
+        {!mobile && <Text style={styles.rowSub}>How to book, what’s open, new-student requirements, insurance and after-hours care.</Text>}
+      </View>
+      <View style={styles.healthGo}>
+        <Text style={styles.healthGoText}>{mobile ? 'Guide' : 'Open the guide'}</Text>
+        <MaterialCommunityIcons name="arrow-right" size={16} color={colors.white} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -451,6 +488,26 @@ const styles = StyleSheet.create({
   involvedBtnPrimary: { backgroundColor: colors.white, borderColor: colors.white },
   involvedBtnText: { color: colors.white, fontWeight: '800', fontSize: 14 },
   involvedEvents: { flex: 1, gap: 10 },
+  health: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    padding: 18,
+    borderRadius: radius.xl,
+    backgroundColor: colors.white,
+    borderLeftWidth: 6,
+    borderLeftColor: '#0F8F7E',
+    ...shadow.card,
+    shadowOpacity: 0.08,
+  },
+  healthMobile: { padding: 14, gap: 12 },
+  healthIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
+  healthTitle: { fontSize: 19, fontWeight: '900', color: colors.navy },
+  healthStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  healthDot: { width: 9, height: 9, borderRadius: 5 },
+  healthState: { fontSize: 13, fontWeight: '900' },
+  healthGo: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.navy },
+  healthGoText: { color: colors.white, fontWeight: '800', fontSize: 14 },
   hero: { height: 420, alignItems: 'center', paddingTop: 54, paddingHorizontal: 24 },
   heroMobile: { height: 330, paddingTop: 34 },
   heroTitle: { color: colors.white, fontSize: 48, fontWeight: '800', textAlign: 'center', letterSpacing: -1 },

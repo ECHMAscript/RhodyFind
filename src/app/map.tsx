@@ -447,7 +447,7 @@ export default function MapScreen() {
                 ? 'Menu, prices, photos and hours'
                 : PLACE_DETAILS[aboutPlace.id]?.parking
                   ? 'Rates, how to pay and the rules'
-                : ['dining', 'store', 'worship'].includes(aboutPlace.category)
+                : ['dining', 'store', 'worship', 'health'].includes(aboutPlace.category)
                   ? 'Photos, hours, phone and more'
                 : 'Photo, floors, bathrooms and more'}
             </Text>

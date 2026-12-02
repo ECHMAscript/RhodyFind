@@ -11,7 +11,8 @@ export type Category =
   | 'recreation'
   | 'restroom'
   | 'printing'
-  | 'worship';
+  | 'worship'
+  | 'health';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -43,6 +44,7 @@ export const CATEGORY_META: Record<Category, { label: string; icon: IconName }> 
   restroom: { label: 'Bathrooms', icon: 'human-male-female' },
   printing: { label: 'Printing', icon: 'printer' },
   worship: { label: 'Places of worship', icon: 'hands-pray' },
+  health: { label: 'Health', icon: 'hospital-box' },
 };
 
 /** The "See what's closest to you" tiles on the home page, in order. */
@@ -90,6 +92,8 @@ const BUILDINGS: CampusLocation[] = [
   { id: 'carlotti', name: 'Carlotti Administration Building', category: 'academic', subtitle: 'Enrollment services', lat: 41.48609, lng: -71.52858 },
   { id: 'coastal-institute', name: 'Coastal Institute Kingston', category: 'academic', subtitle: 'Environmental sciences', lat: 41.48996, lng: -71.52653 },
   { id: 'swan-hall', name: 'Swan Hall', category: 'academic', subtitle: 'Humanities classrooms · 60 Upper College Rd', lat: 41.48457, lng: -71.5263 },
+  // East Hall: 2 Lippitt Road on the Quad, home of the Physics Department (OpenStreetMap, URI facilities list).
+  { id: 'east-hall', name: 'East Hall', category: 'academic', subtitle: 'Physics · 2 Lippitt Rd', lat: 41.48664, lng: -71.52615 },
   { id: 'pastore-hall', name: 'Pastore Hall', category: 'academic', subtitle: 'Classrooms & labs · 51 Lower College Rd', lat: 41.48455, lng: -71.5284 },
 
   // Libraries
@@ -113,6 +117,9 @@ const BUILDINGS: CampusLocation[] = [
   { id: 'taste-of-korea', name: 'Taste of Korea', category: 'dining', subtitle: 'Korean food & boba · 99 Fortin Rd', lat: 41.48572, lng: -71.52371 },
   { id: 'high-1', name: 'High 1', category: 'dining', subtitle: 'Pizza, gelato & more · Fortin Rd', lat: 41.4855, lng: -71.52457 },
   { id: 'albies-place', name: 'Albie\u2019s Place', category: 'dining', subtitle: 'Burgers, subs & breakfast · 99 Fortin Rd', lat: 41.48569, lng: -71.5245 },
+
+  // Health: URI Health Services in the Potter Building, 6 Butterfield Road (OpenStreetMap outline; Health Services' contact page).
+  { id: 'health-services', name: 'Health Services', category: 'health', subtitle: 'Potter Building · 6 Butterfield Rd', lat: 41.48625, lng: -71.53214, icon: 'hospital-box' },
 
   // Parking
   { id: 'ram-lot', name: 'Ram Lot', category: 'parking', subtitle: 'Parking', lat: 41.48863, lng: -71.53634 },
