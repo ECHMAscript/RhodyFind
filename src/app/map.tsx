@@ -190,7 +190,7 @@ export default function MapScreen() {
   }, [user, activeRoute, cum, progressSegment, fix?.speed]);
   // Don't call a fix "off route" just because the GPS itself is fuzzy.
   const onFoot = mode === 'walk' || mode === 'skate';
-  const inVehicle = mode === 'drive' || mode === 'shuttle';
+  const inVehicle = mode === 'drive';
   const offRouteLimit = onFoot
     ? Math.max(OFF_ROUTE_METERS_ON_FOOT, Math.min(fix?.accuracy ?? 0, MAX_GPS_SLACK_ON_FOOT))
     : inVehicle
@@ -242,7 +242,7 @@ export default function MapScreen() {
     setHandledFix(fix);
     if (navigating && !arrived && fix && track && activeRoute && to && route) {
       if (!drivingHint && (mode === 'walk' || mode === 'skate') && (fix.speed ?? 0) > DRIVING_SPEED) setDrivingHint(true);
-      const byCar = mode === 'drive' || mode === 'shuttle';
+      const byCar = mode === 'drive';
       const radius = Math.max(byCar ? ARRIVE_RADIUS_CAR : ARRIVE_RADIUS, Math.min(fix.accuracy, 40));
       const atDestination = haversineMeters(fix.position, to) <= radius;
       const remaining = onRoute ? metersFromUserTo(lastIndex) : undefined;

@@ -35,7 +35,7 @@ const CORNER_REACH_M = 9;
 // map; our map is light, so a little more keeps it readable).
 const TRAIL_OPACITY = 0.35;
 // Stride cycles per second at full speed (the runner's legs, the wheels).
-const STRIDE_HZ: Record<TravelMode, number> = { walk: 3.4, skate: 1.1, bike: 2.2, drive: 0, shuttle: 0 };
+const STRIDE_HZ: Record<TravelMode, number> = { walk: 3.4, skate: 1.1, bike: 2.2, drive: 0 };
 
 /** cubic-bezier(x1, y1, x2, y2) easing, solved for y at x by Newton steps. */
 function bezier(x1: number, y1: number, x2: number, y2: number) {

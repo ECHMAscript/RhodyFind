@@ -2,8 +2,8 @@ import type { TravelMode } from '@/lib/geo';
 
 /**
  * The little traveler that races along a new route (RouteReveal.web.tsx),
- * one per travel mode, as inline SVG. Car and shuttle are seen from above and
- * turn to point along the road; the runner, skater and cyclist are side views
+ * one per travel mode, as inline SVG. The car is seen from above and
+ * turns to point along the road; the runner, skater and cyclist are side views
  * that face the way they're heading, with limbs posed every frame.
  *
  * All original drawings. Parts that move carry a data-part attribute and are
@@ -83,22 +83,11 @@ const CAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 48" width="
   <rect x="4" y="42.4" width="5" height="2.2" rx="1" fill="#E0262B"/><rect x="17" y="42.4" width="5" height="2.2" rx="1" fill="#E0262B"/>
 </svg>`;
 
-/** A campus shuttle bus from above, nose up. */
-const SHUTTLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 64" width="24" height="55">
-  <rect x="2" y="3" width="24" height="59" rx="5" fill="rgba(0,0,0,0.22)" transform="translate(1.2 1.6)"/>
-  <rect x="2" y="2" width="24" height="59" rx="5" fill="#1F5FD1" stroke="#0E3A8A" stroke-width="1"/>
-  <rect x="5" y="9" width="18" height="47" rx="3" fill="#F4F7FC"/>
-  <path d="M4.5 4 Q14 1.6 23.5 4 L22.5 8.4 Q14 7 5.5 8.4 Z" fill="${INK}"/>
-  ${[16, 26, 36, 46].map((y) => `<rect x="9" y="${y}" width="10" height="5" rx="1.2" fill="#C9D6EE"/>`).join('')}
-  <rect x="3.6" y="58" width="5" height="2" rx="1" fill="#E0262B"/><rect x="19.4" y="58" width="5" height="2" rx="1" fill="#E0262B"/>
-</svg>`;
-
 export const MOVERS: Record<TravelMode, Mover> = {
   walk: { svg: RUNNER, width: 44, height: 44, topDown: false },
   skate: { svg: SKATER, width: 46, height: 44, topDown: false },
   bike: { svg: CYCLIST, width: 50, height: 44, topDown: false },
   drive: { svg: CAR, width: 22, height: 41, topDown: true },
-  shuttle: { svg: SHUTTLE, width: 24, height: 55, topDown: true },
 };
 
 const rot = (el: Element | null, deg: number, cx: number, cy: number) => el?.setAttribute('transform', `rotate(${deg.toFixed(1)} ${cx} ${cy})`);

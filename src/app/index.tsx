@@ -55,7 +55,7 @@ const AROUND_CAMPUS: { id: string; name: string; caption: string; photo: Photo }
   { id: 'memorial-union', name: 'Memorial Union', caption: 'Food, the campus store and more', photo: PHOTOS.memorialUnion },
 ];
 
-const MODE_WORD: Record<TravelMode, string> = { walk: 'walk', bike: 'bike ride', skate: 'skate', shuttle: 'by shuttle', drive: 'drive' };
+const MODE_WORD: Record<TravelMode, string> = { walk: 'walk', bike: 'bike ride', skate: 'skate', drive: 'drive' };
 
 /** "3 min walk (0.1 mi)", from the real route. */
 function tripText(route: Route | null, mode: TravelMode) {
@@ -323,6 +323,9 @@ export default function Home() {
             </View>
           )}
 
+          {/* The URI Shuttle: live buses, routes and run times */}
+          <ShuttleButton mobile={mobile} />
+
           {/* Get involved: clubs and what's coming up */}
           <GetInvolved mobile={mobile} />
 
@@ -375,6 +378,35 @@ export default function Home() {
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+/** A wide button to the Shuttle page: a navy banner with Rhody stripes. */
+function ShuttleButton({ mobile }: { mobile: boolean }) {
+  return (
+    <Pressable
+      onPress={() => router.push('/shuttle')}
+      style={({ hovered }: any) => [styles.shuttle, mobile && styles.shuttleMobile, hovered && { transform: [{ translateY: -2 }] }]}
+      accessibilityRole="button"
+      accessibilityLabel="URI Shuttle: live bus map, routes and run times"
+    >
+      <View style={[styles.shuttleStripe, { backgroundColor: colors.keaney, left: -30 }]} />
+      <View style={[styles.shuttleStripe, { backgroundColor: '#F2B705', left: 10 }]} />
+      <View style={styles.shuttleIcon}>
+        <MaterialCommunityIcons name="bus" size={mobile ? 26 : 32} color={colors.white} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={[styles.shuttleTitle, mobile && { fontSize: 19 }]}>URI Shuttle</Text>
+        <Text style={styles.shuttleSub} numberOfLines={mobile ? 2 : 1}>
+          Live bus map, routes, run times and fares. Free to ride.
+        </Text>
+      </View>
+      <View style={styles.shuttleGo}>
+        <View style={styles.shuttleLive} />
+        <Text style={styles.shuttleGoText}>{mobile ? 'Track' : 'Track the buses'}</Text>
+        <MaterialCommunityIcons name="arrow-right" size={16} color={colors.navy} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -488,6 +520,26 @@ const styles = StyleSheet.create({
   involvedBtnPrimary: { backgroundColor: colors.white, borderColor: colors.white },
   involvedBtnText: { color: colors.white, fontWeight: '800', fontSize: 14 },
   involvedEvents: { flex: 1, gap: 10 },
+  shuttle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
+    paddingVertical: 20,
+    paddingLeft: 64,
+    paddingRight: 20,
+    borderRadius: radius.xl,
+    backgroundColor: colors.navy,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  shuttleMobile: { paddingVertical: 14, paddingLeft: 48, paddingRight: 12, gap: 12 },
+  shuttleStripe: { position: 'absolute', top: -30, width: 22, height: 160, transform: [{ rotate: '30deg' }] },
+  shuttleIcon: { width: 56, height: 56, borderRadius: 16, borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' },
+  shuttleTitle: { color: colors.white, fontSize: 24, fontWeight: '900' },
+  shuttleSub: { color: 'rgba(255,255,255,0.82)', fontSize: 14 },
+  shuttleGo: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 42, paddingHorizontal: 16, borderRadius: radius.pill, backgroundColor: '#F2B705' },
+  shuttleLive: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#0F8F7E' },
+  shuttleGoText: { color: colors.navy, fontWeight: '900', fontSize: 14 },
   health: {
     flexDirection: 'row',
     alignItems: 'center',

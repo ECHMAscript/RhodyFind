@@ -44,9 +44,6 @@ const PROFILES: Record<TravelMode, Profile> = {
     overheadMin: 1,
   },
   drive: { allows: carAllows, speed: carSpeed, penalty: () => 1, overheadMin: 2 },
-  // Shuttle stops aren't mapped yet, so the shuttle follows the road network
-  // with a fixed wait added.
-  shuttle: { allows: carAllows, speed: (kind) => carSpeed(kind) * 0.8, penalty: () => 1, overheadMin: 4 },
 };
 
 export type Route = {

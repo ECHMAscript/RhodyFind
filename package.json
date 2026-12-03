@@ -44,7 +44,8 @@
     "test:cpp": "make -C cpp test",
     "bench:cpp": "make -C cpp bench",
     "build:wasm": "make -C cpp wasm",
-    "build:campus-life": "node scripts/build-campus-life.mjs"
+    "build:campus-life": "node scripts/build-campus-life.mjs",
+    "build:shuttle": "node scripts/build-shuttle.mjs"
   },
   "private": true
 }

@@ -20,13 +20,14 @@ export function formatMiles(meters: number): string {
   return miles < 0.1 ? `${Math.round(meters * 3.281)} ft` : `${miles.toFixed(1)} mi`;
 }
 
-export type TravelMode = 'walk' | 'bike' | 'skate' | 'shuttle' | 'drive';
+// The shuttle has its own page (/shuttle) with its real routes and live buses,
+// so it isn't a travel mode here.
+export type TravelMode = 'walk' | 'bike' | 'skate' | 'drive';
 
 export const TRAVEL_MODES: { id: TravelMode; label: string; icon: IconName; mph: number; overheadMin: number }[] = [
   { id: 'walk', label: 'Walk', icon: 'walk', mph: 3, overheadMin: 0 },
   { id: 'bike', label: 'Bike', icon: 'bike', mph: 10, overheadMin: 1 },
   { id: 'skate', label: 'Skateboard', icon: 'skateboard', mph: 8, overheadMin: 0 },
-  { id: 'shuttle', label: 'Shuttle', icon: 'bus', mph: 12, overheadMin: 4 },
   { id: 'drive', label: 'Drive', icon: 'car', mph: 15, overheadMin: 2 },
 ];
 
