@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Header } from '@/components/Header';
@@ -24,8 +24,12 @@ import { breakpoints, colors, radius, shadow } from '@/theme';
 const GOLD = '#F2B705';
 const LIVE_GREEN = '#0F8F7E';
 const open = (url: string) => Linking.openURL(url);
+// Read only from event handlers (taps and scrolls), never while rendering.
+const clockMs = () => Date.now();
 
 type Tab = 'map' | 'routes' | 'schedule' | 'fares' | 'signup';
+// The sections; whichever starts last above the reading line is the one you're in.
+const SCROLL_ORDER: Tab[] = ['map', 'fares', 'routes', 'schedule', 'signup'];
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'map', label: 'Live map', icon: 'map-marker-radius' },
   { id: 'routes', label: 'Routes', icon: 'routes' },
@@ -50,23 +54,57 @@ export default function ShuttleScreen() {
   const buses = [...live.tracks.values()];
   const runningByRoute = new Map<number, number>();
   for (const b of buses) runningByRoute.set(b.routeId, (runningByRoute.get(b.routeId) ?? 0) + 1);
-  // A clock for "updated Xs ago", ticking once a second.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const ago = live.updatedAt ? Math.max(0, Math.round((now - live.updatedAt) / 1000)) : undefined;
 
   // Section jumps: positions in one stable map (written on layout, read on tap).
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [pos] = useState(() => new Map<Tab | 'page', number>());
+  const [pos] = useState(() => new Map<Tab | 'page' | 'grid' | 'side', number>());
   const [activeTab, setActiveTab] = useState<Tab>('map');
+  const tabBar = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [tabX] = useState(() => new Map<Tab, number>());
+  useEffect(() => {
+    tabBar.current?.scrollTo({ x: Math.max(0, (tabX.get(activeTab) ?? 0) - 12), animated: true });
+  }, [activeTab, tabX]);
+  // Where a section starts in the scrolling page, read when it's needed: live
+  // content above it (bus chips, the routes panel) moves it after first layout.
+  const [sections] = useState(() => new Map<Tab, ComponentRef<typeof View> | null>());
+  const top = (t: Tab) => {
+    const el = sections.get(t) as unknown as HTMLElement | null | undefined;
+    const sc = scroll.current?.getScrollableNode?.() as HTMLElement | undefined;
+    if (Platform.OS === 'web' && el?.getBoundingClientRect && sc?.getBoundingClientRect)
+      return el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 16;
+    // Native: each spot is measured against its parent, so add up the boxes it sits in.
+    const y = (k: Tab | 'page' | 'grid' | 'side') => pos.get(k) ?? 0;
+    const inGrid = t === 'map' ? y('grid') : t === 'fares' ? y('grid') + y('side') : 0;
+    return y('page') + inGrid + y(t) - 16;
+  };
+  // While a tap's scroll animates past other sections, the tab stays on what was tapped.
+  const jumpUntil = useRef(0);
   const jump = (t: Tab) => {
     setActiveTab(t);
-    scroll.current?.scrollTo({ y: Math.max(0, (pos.get('page') ?? 0) + (pos.get(t) ?? 0) - 70), animated: true });
+    jumpUntil.current = clockMs() + 900;
+    scroll.current?.scrollTo({ y: Math.max(0, top(t)), animated: true });
   };
-  const at = (t: Tab) => ({ onLayout: (e: { nativeEvent: { layout: { y: number } } }) => void pos.set(t, e.nativeEvent.layout.y) });
+  // The highlighted tab follows the section you've scrolled to.
+  const onScroll = (e: {
+    nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number } };
+  }) => {
+    if (clockMs() < jumpUntil.current) return;
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    const y = contentOffset.y + 80;
+    const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 8;
+    let cur: Tab = 'map';
+    let best = -Infinity;
+    for (const t of SCROLL_ORDER) {
+      const at = top(t);
+      if (y >= at && at >= best) [cur, best] = [t, at];
+    }
+    if (atEnd) cur = 'signup';
+    setActiveTab((a) => (a === cur ? a : cur));
+  };
+  const at = (t: Tab) => ({
+    ref: (n: ComponentRef<typeof View> | null) => void sections.set(t, n),
+    onLayout: (e: { nativeEvent: { layout: { y: number } } }) => void pos.set(t, e.nativeEvent.layout.y),
+  });
 
   const showRoute = (id: number) => {
     setShowRoutes(true);
@@ -87,9 +125,40 @@ export default function ShuttleScreen() {
   return (
     <View style={styles.screen}>
       <Header />
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 56 }} stickyHeaderIndices={[1]}>
-        {/* 0: Hero */}
-        <LinearGradient colors={[colors.navy, '#0B3B7A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, compact && styles.heroCompact]}>
+      {/* Section tabs: a fixed bar above the scrolling page (a sticky header inside it misdraws on iPhone Safari) */}
+      <View style={styles.tabsWrap}>
+        <ScrollView
+          ref={tabBar}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.tabs, compact && { paddingHorizontal: 12 }]}
+        >
+          {TABS.map((t) => {
+            const on = activeTab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => jump(t.id)}
+                onLayout={(e) => void tabX.set(t.id, e.nativeEvent.layout.x)}
+                style={[styles.tab, on && styles.tabOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+              >
+                <MaterialCommunityIcons name={t.icon} size={18} color={on ? colors.white : colors.navy} />
+                <Text style={[styles.tabText, on && { color: colors.white }]}>{t.label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+      <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 56 }} onScroll={onScroll} scrollEventThrottle={100}>
+        {/* Hero */}
+        <LinearGradient
+          colors={[colors.navy, '#0B3B7A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.hero, compact && styles.heroCompact]}
+        >
           {/* Rhody stripes */}
           <View style={[styles.stripe, { backgroundColor: colors.keaney, left: -40 }]} />
           <View style={[styles.stripe, { backgroundColor: GOLD, left: 4, opacity: 0.9 }]} />
@@ -111,38 +180,17 @@ export default function ShuttleScreen() {
           </View>
         </LinearGradient>
 
-        {/* 1: Sticky tabs */}
-        <View style={styles.tabsWrap}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.tabs, compact && { paddingHorizontal: 12 }]}>
-            {TABS.map((t) => {
-              const on = activeTab === t.id;
-              return (
-                <Pressable key={t.id} onPress={() => jump(t.id)} style={[styles.tab, on && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
-                  <MaterialCommunityIcons name={t.icon} size={18} color={on ? colors.white : colors.navy} />
-                  <Text style={[styles.tabText, on && { color: colors.white }]}>{t.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* 2: Content */}
+        {/* Content */}
         <View style={[styles.page, compact && styles.pageCompact]} onLayout={(e) => void pos.set('page', e.nativeEvent.layout.y)}>
-          <View style={[styles.grid, wide && styles.gridWide]}>
+          <View style={[styles.grid, wide && styles.gridWide]} onLayout={(e) => void pos.set('grid', e.nativeEvent.layout.y)}>
             {/* Live map */}
             <View style={[styles.mainCol, wide && { flex: 1.75 }]} {...at('map')}>
               <Card pad={false}>
                 <View style={styles.mapHead}>
                   <Title icon="map-marker-radius" text="Live shuttle map" />
-                  <Text style={styles.small}>
-                    {live.status === 'error'
-                      ? 'Can’t reach TransLoc right now; retrying…'
-                      : ago === undefined
-                        ? 'Connecting to TransLoc…'
-                        : `Updated ${ago < 5 ? 'just now' : `${ago}s ago`} · every 3 s`}
-                  </Text>
+                  <UpdatedAgo status={live.status} updatedAt={live.updatedAt} />
                 </View>
-                <View style={{ height: mapHeight }}>
+                <View style={[styles.mapBox, { height: mapHeight }]}>
                   <ShuttleMap live={live} showRoutes={showRoutes} enabled={enabled} focus={focus} height={mapHeight} />
                   {/* The Routes overlay: one tap highlights every route; the list picks which */}
                   <View style={styles.overlay} pointerEvents="box-none">
@@ -160,7 +208,11 @@ export default function ShuttleScreen() {
                     >
                       <MaterialCommunityIcons name="layers-outline" size={18} color={showRoutes ? colors.white : colors.navy} />
                       <Text style={[styles.routesBtnText, showRoutes && { color: colors.white }]}>Routes</Text>
-                      <MaterialCommunityIcons name={panel ? 'chevron-up' : 'chevron-down'} size={18} color={showRoutes ? colors.white : colors.navy} />
+                      <MaterialCommunityIcons
+                        name={panel ? 'chevron-up' : 'chevron-down'}
+                        size={18}
+                        color={showRoutes ? colors.white : colors.navy}
+                      />
                     </Pressable>
                     {panel && (
                       <View style={styles.routesPanel}>
@@ -168,8 +220,18 @@ export default function ShuttleScreen() {
                           const on = enabled.has(r.id);
                           const n = runningByRoute.get(r.id) ?? 0;
                           return (
-                            <Pressable key={r.id} onPress={() => toggleRoute(r.id)} style={styles.routeToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-                              <MaterialCommunityIcons name={on ? 'checkbox-marked' : 'checkbox-blank-outline'} size={20} color={on ? colors.navy : colors.gray} />
+                            <Pressable
+                              key={r.id}
+                              onPress={() => toggleRoute(r.id)}
+                              style={styles.routeToggle}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: on }}
+                            >
+                              <MaterialCommunityIcons
+                                name={on ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                                size={20}
+                                color={on ? colors.navy : colors.gray}
+                              />
                               <View style={[styles.swatch, { backgroundColor: r.color }]} />
                               <Text style={styles.routeToggleText} numberOfLines={1}>
                                 {ROUTE_INFO[r.id]?.short ?? r.name}
@@ -201,7 +263,9 @@ export default function ShuttleScreen() {
                   {buses.length === 0 ? (
                     <View style={styles.noBus}>
                       <MaterialCommunityIcons name="bus-clock" size={20} color={colors.textMuted} />
-                      <Text style={styles.body}>{live.status === 'loading' ? 'Looking for buses…' : 'No shuttles are on the road right now. Run times are below.'}</Text>
+                      <Text style={styles.body}>
+                        {live.status === 'loading' ? 'Looking for buses…' : 'No shuttles are on the road right now. Run times are below.'}
+                      </Text>
                     </View>
                   ) : (
                     buses.map((b) => {
@@ -215,7 +279,9 @@ export default function ShuttleScreen() {
                             <Text style={styles.busName}>
                               {ROUTE_INFO[b.routeId]?.short ?? route?.name ?? 'Shuttle'} · bus {b.name}
                             </Text>
-                            <Text style={styles.small}>{Math.round(b.next.speed) > 1 ? `Moving · ${Math.round(b.next.speed)} mph` : 'Stopped'}</Text>
+                            <Text style={styles.small}>
+                              {Math.round(b.next.speed) > 1 ? `Moving · ${Math.round(b.next.speed)} mph` : 'Stopped'}
+                            </Text>
                           </View>
                         </Pressable>
                       );
@@ -226,7 +292,7 @@ export default function ShuttleScreen() {
             </View>
 
             {/* Side: run times, fares, sign up */}
-            <View style={[styles.sideCol, wide && { flex: 1 }]}>
+            <View style={[styles.sideCol, wide && { flex: 1 }]} onLayout={(e) => void pos.set('side', e.nativeEvent.layout.y)}>
               <Card>
                 <Title icon="clock-outline" text="Running today" />
                 {routes.map((r) => {
@@ -290,7 +356,11 @@ export default function ShuttleScreen() {
 
           {/* Schedule */}
           <View {...at('schedule')}>
-            <SectionTitle icon="calendar-clock" text="Schedule" sub="Weekdays while classes are in session. No service on weekends, breaks or major holidays." />
+            <SectionTitle
+              icon="calendar-clock"
+              text="Schedule"
+              sub="Weekdays while classes are in session. No service on weekends, breaks or major holidays."
+            />
             <Card>
               <View style={styles.notice}>
                 <MaterialCommunityIcons name="calendar-alert" size={18} color="#B4540F" />
@@ -333,7 +403,11 @@ export default function ShuttleScreen() {
 
           {/* Sign up */}
           <View {...at('signup')}>
-            <SectionTitle icon="account-plus-outline" text="Sign up & links" sub="The campus shuttles need no sign-up. Evening On-Demand rides do, in the TransLoc app." />
+            <SectionTitle
+              icon="account-plus-outline"
+              text="Sign up & links"
+              sub="The campus shuttles need no sign-up. Evening On-Demand rides do, in the TransLoc app."
+            />
             <View style={[styles.grid, wide && styles.gridWide]}>
               <View style={[styles.mainCol, wide && { flex: 1 }]}>
                 <Card>
@@ -358,7 +432,12 @@ export default function ShuttleScreen() {
                 <Card>
                   <Title icon="link-variant" text="Quick links" />
                   {LINKS.map((l) => (
-                    <Pressable key={l.id} onPress={() => open(l.url)} style={({ hovered }: any) => [styles.linkRow, hovered && { backgroundColor: colors.keaneyTint }]} accessibilityRole="link">
+                    <Pressable
+                      key={l.id}
+                      onPress={() => open(l.url)}
+                      style={({ hovered }: any) => [styles.linkRow, hovered && { backgroundColor: colors.keaneyTint }]}
+                      accessibilityRole="link"
+                    >
                       <MaterialCommunityIcons name={l.icon as IconName} size={20} color={colors.navy} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.linkLabel}>{l.label}</Text>
@@ -387,6 +466,25 @@ export default function ShuttleScreen() {
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+/** "Updated 4s ago": its own once-a-second clock, so only this line redraws each second. */
+function UpdatedAgo({ status, updatedAt }: { status: string; updatedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ago = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 1000)) : undefined;
+  return (
+    <Text style={styles.small}>
+      {status === 'error'
+        ? 'Can’t reach TransLoc right now; retrying…'
+        : ago === undefined
+          ? 'Connecting to TransLoc…'
+          : `Updated ${ago < 5 ? 'just now' : `${ago}s ago`} · every 3 s`}
+    </Text>
   );
 }
 
@@ -444,7 +542,9 @@ function RouteCard({ route, live, onShow, compact }: { route: ShuttleRoute; live
   const info = ROUTE_INFO[route.id];
   const s = routeSchedule(route.id);
   return (
-    <View style={[styles.routeCard, { borderTopColor: route.color, flexBasis: compact ? '100%' : '31%' }]}>
+    // Side by side (three to a row) only when the row wraps; stacked on a phone, a
+    // percentage basis would be read as a height and stretch the card over the next section.
+    <View style={[styles.routeCard, { borderTopColor: route.color }, !compact && { flexBasis: '31%' }]}>
       <View style={styles.routeHead}>
         <Text style={styles.routeName}>{info?.short ?? route.name}</Text>
         {live > 0 && (
@@ -477,7 +577,12 @@ function RouteCard({ route, live, onShow, compact }: { route: ShuttleRoute; live
           <MaterialCommunityIcons name="map-search-outline" size={16} color={colors.white} />
           <Text style={styles.showBtnText}>Show on map</Text>
         </Pressable>
-        <Pressable onPress={() => setOpenStops((v) => !v)} style={styles.stopsBtn} accessibilityRole="button" accessibilityState={{ expanded: openStops }}>
+        <Pressable
+          onPress={() => setOpenStops((v) => !v)}
+          style={styles.stopsBtn}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: openStops }}
+        >
           <Text style={styles.stopsBtnText}>{openStops ? 'Hide stops' : 'Stops'}</Text>
           <MaterialCommunityIcons name={openStops ? 'chevron-up' : 'chevron-down'} size={16} color={colors.navy} />
         </Pressable>
@@ -502,18 +607,55 @@ const styles = StyleSheet.create({
   heroCompact: { paddingTop: 28, paddingBottom: 28, paddingHorizontal: 16 },
   stripe: { position: 'absolute', top: -40, width: 34, height: 220, transform: [{ rotate: '35deg' }] },
   heroInner: { width: '100%', maxWidth: 1180, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 22 },
-  heroIcon: { width: 84, height: 84, borderRadius: 22, borderWidth: 3, borderColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
+  heroIcon: {
+    width: 84,
+    height: 84,
+    borderRadius: 22,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
   heroTitle: { color: colors.white, fontSize: 52, fontWeight: '900', letterSpacing: -1.2 },
   heroSub: { color: 'rgba(255,255,255,0.88)', fontSize: 17, lineHeight: 24 },
   heroPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
-  livePill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 34, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: 'rgba(15,143,126,0.9)' },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(15,143,126,0.9)',
+  },
   livePillText: { color: colors.white, fontWeight: '800', fontSize: 14 },
-  freePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: GOLD },
+  freePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: GOLD,
+  },
   freePillText: { color: colors.navy, fontWeight: '900', fontSize: 14 },
 
+  // The map's moving layers stay painted inside its own box, so the page around it scrolls cleanly.
+  mapBox: { overflow: 'hidden', ...(Platform.OS === 'web' ? ({ isolation: 'isolate', contain: 'paint' } as object) : null) },
   tabsWrap: { backgroundColor: colors.background, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
   tabs: { gap: 8, paddingHorizontal: 24, minWidth: '100%', justifyContent: 'center' },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, paddingHorizontal: 18, borderRadius: radius.md, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: 18,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   tabOn: { backgroundColor: colors.navy, borderColor: colors.navy },
   tabText: { fontSize: 15, fontWeight: '800', color: colors.navy },
 
@@ -533,33 +675,100 @@ const styles = StyleSheet.create({
   small: { fontSize: 12, lineHeight: 17, color: colors.textMuted },
   link: { fontSize: 12, color: colors.navy, textDecorationLine: 'underline' },
 
-  mapHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 12 },
+  mapHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 12,
+  },
   overlay: { position: 'absolute', top: 12, right: 12, zIndex: 1000, alignItems: 'flex-end', gap: 8, maxWidth: 240 },
-  routesBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy, ...shadow.card },
+  routesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    ...shadow.card,
+  },
   routesBtnOn: { backgroundColor: colors.navy },
   routesBtnText: { fontSize: 14, fontWeight: '900', color: colors.navy },
   routesPanel: { backgroundColor: colors.white, borderRadius: radius.md, padding: 8, gap: 2, minWidth: 210, ...shadow.card },
   routeToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 4 },
   routeToggleText: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.text },
   routeToggleLive: { fontSize: 11, fontWeight: '900', color: LIVE_GREEN },
-  panelFoot: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, paddingHorizontal: 4, borderTopWidth: 1, borderTopColor: colors.border },
+  panelFoot: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 6,
+    paddingHorizontal: 4,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   panelLink: { fontSize: 13, fontWeight: '800', color: colors.navy, textDecorationLine: 'underline' },
   swatch: { width: 14, height: 14, borderRadius: 4, borderWidth: 1, borderColor: 'rgba(4,30,66,0.4)' },
   swatchTall: { width: 6, alignSelf: 'stretch', borderRadius: 3 },
 
   busList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 14 },
   noBus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  busChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius.pill, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
-  busDot: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(4,30,66,0.3)' },
+  busChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  busDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(4,30,66,0.3)',
+  },
   busName: { fontSize: 13, fontWeight: '800', color: colors.navy },
 
-  runRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border },
+  runRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
   runName: { fontSize: 15, fontWeight: '800', color: colors.navy },
-  liveTag: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, height: 22, borderRadius: radius.pill, backgroundColor: `${LIVE_GREEN}1A` },
+  liveTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    height: 22,
+    borderRadius: radius.pill,
+    backgroundColor: `${LIVE_GREEN}1A`,
+  },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#3BE0B0' },
   liveTagText: { fontSize: 11, fontWeight: '900', color: LIVE_GREEN, letterSpacing: 0.5 },
 
-  fareBig: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: radius.lg, backgroundColor: colors.keaneyTint },
+  fareBig: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.keaneyTint,
+  },
   fareValue: { fontSize: 44, fontWeight: '900', color: colors.navy },
   fareRow: { flexDirection: 'row', gap: 12, paddingVertical: 6 },
   farePrice: { width: 66, fontSize: 16, fontWeight: '900', color: colors.navy },
@@ -568,11 +777,28 @@ const styles = StyleSheet.create({
 
   routeCards: { gap: 14 },
   routeCardsWide: { flexDirection: 'row', flexWrap: 'wrap' },
-  routeCard: { flexGrow: 1, backgroundColor: colors.white, borderRadius: radius.lg, padding: 16, gap: 8, borderTopWidth: 6, ...shadow.card, shadowOpacity: 0.07 },
+  routeCard: {
+    flexGrow: 1,
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: 16,
+    gap: 8,
+    borderTopWidth: 6,
+    ...shadow.card,
+    shadowOpacity: 0.07,
+  },
   routeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   routeName: { fontSize: 18, fontWeight: '900', color: colors.navy },
   routeMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 24, borderRadius: radius.pill, backgroundColor: colors.keaneyTint },
+  meta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 24,
+    borderRadius: radius.pill,
+    backgroundColor: colors.keaneyTint,
+  },
   metaText: { fontSize: 12, fontWeight: '700', color: colors.navy },
   stops: { paddingTop: 4 },
   stopRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 26 },
@@ -580,21 +806,62 @@ const styles = StyleSheet.create({
   stopLine: { position: 'absolute', left: 5, top: 18, width: 2, height: 18, opacity: 0.7 },
   stopName: { fontSize: 13, color: colors.text },
   routeActions: { flexDirection: 'row', gap: 8, marginTop: 'auto', paddingTop: 4 },
-  showBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.navy },
+  showBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.navy,
+  },
   showBtnText: { color: colors.white, fontWeight: '800', fontSize: 13 },
-  stopsBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border },
+  stopsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   stopsBtnText: { color: colors.navy, fontWeight: '800', fontSize: 13 },
 
-  notice: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: radius.md, borderLeftWidth: 4, borderLeftColor: '#B4540F', backgroundColor: '#FFF4E8' },
+  notice: {
+    flexDirection: 'row',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.md,
+    borderLeftWidth: 4,
+    borderLeftColor: '#B4540F',
+    backgroundColor: '#FFF4E8',
+  },
   noticeText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.text },
-  schedRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
+  schedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
   schedName: { width: 150, flexDirection: 'row', alignItems: 'center', gap: 8 },
   bullet: { flexDirection: 'row', gap: 8 },
 
   step: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stepNum: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   stepNumText: { color: colors.white, fontWeight: '900', fontSize: 13 },
-  cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: radius.pill, backgroundColor: colors.navy, marginTop: 4 },
+  cta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 46,
+    borderRadius: radius.pill,
+    backgroundColor: colors.navy,
+    marginTop: 4,
+  },
   ctaText: { color: colors.white, fontWeight: '900', fontSize: 15 },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 6, borderRadius: radius.md },
   linkLabel: { fontSize: 14, fontWeight: '800', color: colors.navy },

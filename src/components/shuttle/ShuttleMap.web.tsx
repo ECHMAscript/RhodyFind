@@ -6,6 +6,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ROUTE_INFO, decodePolyline, type ShuttleRoute } from '@/data/shuttle';
 import type { LatLng } from '@/lib/geo';
 import type { ShuttleLive } from '@/lib/shuttleLive';
+import { ON_LINE_M, buildTrack, forwardGap, pointAt, project, type RouteTrack } from '@/lib/routeTrack';
 import { colors } from '@/theme';
 import type { ShuttleMapProps } from './types';
 
@@ -38,12 +39,28 @@ const M_LAT = 110540;
 const metersBetween = (a: LatLng, b: LatLng) =>
   Math.hypot((a.lat - b.lat) * M_LAT, (a.lng - b.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 
+/** How a bus is drawn between fixes: along its route (meters along the loop) or, off route, in a straight line. */
+type Glide = { kind: 'route'; track: RouteTrack; s0: number; s1: number } | { kind: 'free'; from: LatLng; to: LatLng };
+
 /**
  * The buses, drawn straight through Leaflet (no React re-render per frame).
  * Markers mirror the live hash map: one per vehicle, made when it appears and
  * removed when it's gone, so the per-frame work is O(V).
+ *
+ * Each fix is snapped onto the bus's route line, and the bus glides forward
+ * along the line to it, so it follows the road rather than a straight cut.
  */
-function Buses({ live, routeColor, visibleRoutes }: { live: ShuttleLive; routeColor: (id: number) => string; visibleRoutes: Set<number> | null }) {
+function Buses({
+  live,
+  routeColor,
+  tracks,
+  visibleRoutes,
+}: {
+  live: ShuttleLive;
+  routeColor: (id: number) => string;
+  tracks: Map<number, RouteTrack>;
+  visibleRoutes: Set<number> | null;
+}) {
   const map = useMap();
   const visibleRef = useRef(visibleRoutes);
   useEffect(() => {
@@ -51,46 +68,100 @@ function Buses({ live, routeColor, visibleRoutes }: { live: ShuttleLive; routeCo
   }, [visibleRoutes]);
 
   useEffect(() => {
-    type Drawn = { marker: L.Marker; from: LatLng; to: LatLng; t0: number; shown: LatLng; at: number; routeId: number; angle?: number };
+    type Drawn = {
+      marker: L.Marker;
+      glide: Glide;
+      t0: number;
+      /** Where the bus is drawn now, and (on route) how far along the loop. */
+      shown: LatLng;
+      shownS?: number;
+      at: number;
+      routeId: number;
+      heading: number;
+      angle?: number;
+      moving: boolean;
+    };
     const drawn = new Map<number, Drawn>();
     let raf = 0;
+
+    // Where a fix lands: on the route line when it's close to it.
+    const place = (routeId: number, p: LatLng, heading: number, moving: boolean, hint?: number) => {
+      const track = tracks.get(routeId);
+      if (!track) return null;
+      const hit = project(track, p, { heading, moving, hint });
+      return hit.dist <= ON_LINE_M ? { track, s: hit.s } : null;
+    };
+
+    const turn = (d: Drawn, heading: number) => {
+      const dir = d.marker.getElement()?.querySelector<HTMLElement>('.rf-bus-dir');
+      if (!dir) return;
+      // Turn the arrow the short way round.
+      const next = d.angle === undefined ? heading : d.angle + ((((heading - d.angle) % 360) + 540) % 360) - 180;
+      if (d.angle !== undefined && Math.abs(next - d.angle) < 1) return;
+      d.angle = next;
+      dir.style.transform = `rotate(${next}deg)`;
+    };
 
     const sync = () => {
       const now = performance.now();
       for (const [id, t] of live.tracks) {
         const target = { lat: t.next.lat, lng: t.next.lng };
+        const moving = t.next.speed > 2;
         let d = drawn.get(id);
-        if (!d) {
-          const marker = L.marker([target.lat, target.lng], { icon: busIcon(routeColor(t.routeId), t.name), zIndexOffset: 1000, keyboard: false });
-          marker.bindTooltip('', { direction: 'top', offset: [0, -20] });
-          marker.addTo(map);
-          d = { marker, from: target, to: target, t0: now, shown: target, at: t.next.at, routeId: t.routeId };
-          drawn.set(id, d);
-        } else if (t.next.at !== d.at) {
-          d.at = t.next.at;
-          const far = metersBetween(d.shown, target) > SNAP_M;
-          d.from = far ? target : d.shown;
-          d.to = target;
-          d.t0 = now;
-        }
-        if (d.routeId !== t.routeId) {
-          d.routeId = t.routeId;
-          d.marker.setIcon(busIcon(routeColor(t.routeId), t.name));
-          d.angle = undefined;
+        if (!d || t.next.at !== d.at || d.routeId !== t.routeId) {
+          const rerouted = d && d.routeId !== t.routeId;
+          const on = place(t.routeId, target, t.next.heading, moving, rerouted ? undefined : d?.shownS);
+          let glide: Glide;
+          if (!d || rerouted) {
+            glide = on ? { kind: 'route', track: on.track, s0: on.s, s1: on.s } : { kind: 'free', from: target, to: target };
+          } else if (on && d.shownS !== undefined && d.glide.kind === 'route' && d.glide.track === on.track) {
+            // Forward along the loop; a few meters back is GPS jitter; anything
+            // else (a jump across campus) is drawn at once.
+            const ahead = forwardGap(on.track, d.shownS, on.s);
+            const back = on.track.total - ahead;
+            if (ahead <= 600) glide = { kind: 'route', track: on.track, s0: d.shownS, s1: d.shownS + ahead };
+            else if (back <= 40) glide = { kind: 'route', track: on.track, s0: d.shownS, s1: d.shownS - back };
+            else glide = { kind: 'route', track: on.track, s0: on.s, s1: on.s };
+          } else if (on) {
+            // Rejoining the route: start from the nearest spot to where it's drawn.
+            const from = place(t.routeId, d.shown, t.next.heading, moving);
+            glide =
+              from && metersBetween(d.shown, target) <= SNAP_M && forwardGap(on.track, from.s, on.s) <= 600
+                ? { kind: 'route', track: on.track, s0: from.s, s1: from.s + forwardGap(on.track, from.s, on.s) }
+                : { kind: 'route', track: on.track, s0: on.s, s1: on.s };
+          } else {
+            const far = metersBetween(d.shown, target) > SNAP_M;
+            glide = { kind: 'free', from: far ? target : d.shown, to: target };
+          }
+          if (!d) {
+            const marker = L.marker([target.lat, target.lng], {
+              icon: busIcon(routeColor(t.routeId), t.name),
+              zIndexOffset: 1000,
+              keyboard: false,
+            });
+            marker.bindTooltip('', { direction: 'top', offset: [0, -20] });
+            marker.addTo(map);
+            d = { marker, glide, t0: now, shown: target, at: t.next.at, routeId: t.routeId, heading: t.next.heading, moving };
+            drawn.set(id, d);
+          } else {
+            if (rerouted) {
+              d.marker.setIcon(busIcon(routeColor(t.routeId), t.name));
+              d.angle = undefined;
+            }
+            d.glide = glide;
+            d.t0 = now;
+            d.at = t.next.at;
+            d.routeId = t.routeId;
+          }
+          d.heading = t.next.heading;
+          d.moving = moving;
+          draw(d, now);
         }
         const info = ROUTE_INFO[t.routeId];
         const mph = Math.round(t.next.speed);
         d.marker.setTooltipContent(
           `<b>${info?.short ?? 'Shuttle'}</b> · bus ${t.name}<br/>${mph > 1 ? `Moving, ${mph} mph` : 'Stopped'}${t.onRoute ? '' : ' · off route'}`,
         );
-        // Turn the arrow the short way round.
-        const dir = d.marker.getElement()?.querySelector<HTMLElement>('.rf-bus-dir');
-        if (dir) {
-          const prev = d.angle;
-          const next = prev === undefined ? t.next.heading : prev + ((((t.next.heading - prev) % 360) + 540) % 360) - 180;
-          d.angle = next;
-          dir.style.transform = `rotate(${next}deg)`;
-        }
         const show = !visibleRef.current || visibleRef.current.has(t.routeId);
         const el = d.marker.getElement();
         if (el) el.style.display = show ? '' : 'none';
@@ -103,27 +174,53 @@ function Buses({ live, routeColor, visibleRoutes }: { live: ShuttleLive; routeCo
       }
     };
 
-    const frame = (now: number) => {
-      for (const d of drawn.values()) {
-        const k = Math.min(1, (now - d.t0) / GLIDE_MS);
-        if (k >= 1 && d.shown === d.to) continue;
-        const p = k >= 1 ? d.to : { lat: d.from.lat + (d.to.lat - d.from.lat) * k, lng: d.from.lng + (d.to.lng - d.from.lng) * k };
-        d.shown = p;
+    // Moves one bus to where it should be at `now`. Returns false once it has arrived.
+    function draw(d: Drawn, now: number) {
+      const k = Math.min(1, (now - d.t0) / GLIDE_MS);
+      const g = d.glide;
+      if (g.kind === 'route') {
+        const s = g.s0 + (g.s1 - g.s0) * k;
+        if (d.shownS === s && k >= 1) return false;
+        const p = pointAt(g.track, s);
+        d.shownS = s;
+        d.shown = { lat: p.lat, lng: p.lng };
         d.marker.setLatLng([p.lat, p.lng]);
+        // On the line the arrow points the way the route runs there; a parked bus keeps its last heading.
+        turn(d, g.s1 > g.s0 ? p.bearing : g.s1 < g.s0 ? (p.bearing + 180) % 360 : d.moving ? p.bearing : d.heading);
+      } else {
+        if (k >= 1 && d.shown === g.to) return false;
+        const p = k >= 1 ? g.to : { lat: g.from.lat + (g.to.lat - g.from.lat) * k, lng: g.from.lng + (g.to.lng - g.from.lng) * k };
+        d.shown = p;
+        d.shownS = undefined;
+        d.marker.setLatLng([p.lat, p.lng]);
+        turn(d, d.heading);
       }
-      raf = requestAnimationFrame(frame);
+      return k < 1;
+    }
+
+    // The frame loop runs only while some bus is still gliding.
+    const frame = (now: number) => {
+      let busy = false;
+      for (const d of drawn.values()) if (draw(d, now)) busy = true;
+      raf = busy ? requestAnimationFrame(frame) : 0;
+    };
+    const wake = () => {
+      if (!raf) raf = requestAnimationFrame(frame);
     };
 
     sync();
-    const off = live.subscribe(sync);
-    raf = requestAnimationFrame(frame);
+    wake();
+    const off = live.subscribe(() => {
+      sync();
+      wake();
+    });
     return () => {
       off();
       cancelAnimationFrame(raf);
       for (const d of drawn.values()) d.marker.remove();
       drawn.clear();
     };
-  }, [map, live, routeColor]);
+  }, [map, live, routeColor, tracks]);
 
   return null;
 }
@@ -135,7 +232,11 @@ function Frame({ lines, focus }: { lines: Map<number, LatLng[]>; focus?: number 
   useEffect(() => {
     const pts = focus !== undefined ? lines.get(focus) : [...lines.values()].flat();
     if (!pts?.length) return;
-    map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lng] as L.LatLngTuple)), { padding: [30, 30], animate: !first.current, maxZoom: 17 });
+    map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lng] as L.LatLngTuple)), {
+      padding: [30, 30],
+      animate: !first.current,
+      maxZoom: 17,
+    });
     first.current = false;
   }, [map, lines, focus]);
   return null;
@@ -147,6 +248,8 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
   const routes: ShuttleRoute[] = live.routes;
   // Decoded once per route line: O(P) points in all.
   const lines = useMemo(() => new Map(routes.map((r) => [r.id, decodePolyline(r.line)])), [routes]);
+  // Each route line flattened once for snapping buses onto it: O(P).
+  const routeTracks = useMemo(() => new Map([...lines].map(([id, pts]) => [id, buildTrack(pts)])), [lines]);
   const colorOf = useMemo(() => {
     const m = new Map(routes.map((r) => [r.id, r.color]));
     return (id: number) => m.get(id) ?? colors.keaney;
@@ -179,12 +282,20 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
       {routes
         .filter((r) => visible.has(r.id))
         .map((r) => (
-          <Polyline key={`c${r.id}`} positions={lines.get(r.id)!.map((p) => [p.lat, p.lng] as L.LatLngTuple)} pathOptions={{ color: colors.navy, weight: 9, opacity: 0.28, lineJoin: 'round' }} />
+          <Polyline
+            key={`c${r.id}`}
+            positions={lines.get(r.id)!.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
+            pathOptions={{ color: colors.navy, weight: 9, opacity: 0.28, lineJoin: 'round' }}
+          />
         ))}
       {routes
         .filter((r) => visible.has(r.id))
         .map((r) => (
-          <Polyline key={r.id} positions={lines.get(r.id)!.map((p) => [p.lat, p.lng] as L.LatLngTuple)} pathOptions={{ color: r.color, weight: 5, opacity: 0.95, lineJoin: 'round' }} />
+          <Polyline
+            key={r.id}
+            positions={lines.get(r.id)!.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
+            pathOptions={{ color: r.color, weight: 5, opacity: 0.95, lineJoin: 'round' }}
+          />
         ))}
       {showRoutes &&
         stops
@@ -205,7 +316,16 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
                       const next = live.arrivals.get(x.routeStopId);
                       return (
                         <div key={x.routeStopId} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 2 }}>
-                          <span style={{ width: 10, height: 10, borderRadius: 5, background: colorOf(x.routeId), display: 'inline-block', border: '1px solid #041E42' }} />
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 5,
+                              background: colorOf(x.routeId),
+                              display: 'inline-block',
+                              border: '1px solid #041E42',
+                            }}
+                          />
                           <span style={{ flex: 1 }}>{ROUTE_INFO[x.routeId]?.short ?? 'Shuttle'}</span>
                           <b>{next ? next.slice(0, 2).map(minutes).join(', ') : 'No bus due'}</b>
                         </div>
@@ -215,7 +335,7 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
               </Popup>
             </CircleMarker>
           ))}
-      <Buses live={live} routeColor={colorOf} visibleRoutes={busFilter} />
+      <Buses live={live} routeColor={colorOf} tracks={routeTracks} visibleRoutes={busFilter} />
     </MapContainer>
   );
 });
