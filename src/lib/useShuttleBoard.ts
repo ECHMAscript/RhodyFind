@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BoardWhere } from '@/components/shuttle/DeparturesBoard';
 import type { BoardTarget } from '@/components/shuttle/types';
 import { decodePolyline } from '@/data/shuttle';
@@ -112,6 +112,11 @@ export function useShuttleBoard(live: ShuttleLive) {
 
   // The board, synced when new estimates arrive (every 15 s) or the building changes.
   const [board] = useState(() => new DepartureBoard());
+  // The C++ tree lives in WebAssembly memory: freed when the page goes, rebuilt if it comes back.
+  useEffect(() => {
+    board.resume();
+    return () => board.dispose();
+  }, [board]);
   const estimatesAt = live.estimatesAt;
   const buildingId = building?.id;
   const version = useMemo(() => {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { Stack, usePathname } from 'expo-router';
+import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { MaterialCommunityIcons } from '@/components/Icon';
@@ -33,6 +33,13 @@ export default function RootLayout() {
   // The web map draws its pins with this icon font, so load it before rendering.
   const [loaded] = useFonts(MaterialCommunityIcons.font);
   if (!loaded) return null;
+
+  // On the web, only the page in the address bar is mounted. A stack (the
+  // native pattern) kept every visited page alive under the current one: after
+  // Home -> Shuttle -> Home -> Shuttle there were two of each, both shuttle
+  // pages polling TransLoc and running GPS. The browser's own history handles
+  // Back. The native app keeps the stack, for its swipe-back gesture.
+  if (Platform.OS === 'web') return <Slot />;
 
   return (
     <>

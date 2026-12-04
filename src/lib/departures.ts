@@ -1,3 +1,4 @@
+import createBoardModule, { type BoardModule } from '@/wasm/board';
 import type { ShuttleRoute } from '@/data/shuttle';
 import type { LatLng } from './geo';
 import { LLRBTree } from './llrb';
@@ -7,19 +8,26 @@ import { forwardGap, project, type RouteTrack } from './routeTrack';
  * The departures board: every bus's next arrival at every stop (and, when
  * you're inside a building, when each bus passes it), ordered by time.
  *
- * Data structure: one left-leaning red-black tree (lib/llrb.ts) keyed by
- * (where, when, which bus). Keys sort by place first, so one place's
- * departures sit side by side in time order:
+ * Data structure: one left-leaning red-black tree, written in C++
+ * (cpp/llrb.hpp, cpp/board.hpp) and compiled to WebAssembly
+ * (src/wasm/board.js), keyed by (place, arrival time, departure). Keys sort by
+ * place first, so one place's departures sit side by side in time order:
  *   - the board for a place is a range query from (place, now) to
  *     (place, now + 1 h): O(log n + k) for k rows shown;
- *   - the next bus anywhere is the smallest key at or after (place, now): O(log n);
+ *   - the next bus at a place is the smallest key at or after (place, now): O(log n);
  *   - switching to another stop is just another range query, no re-sort.
- * TransLoc re-estimates every 15 s. Each estimate that moved is deleted and
- * re-inserted (O(log n)); new buses are inserted and ones no longer predicted
- * are deleted. A hash map from departure id to its current key finds the old
- * key in O(1), so an update costs O(log n) per changed departure, instead of
- * re-sorting the whole board, O(n log n).
- * Space: O(n) for n predicted departures (about one per bus per stop).
+ *
+ * TransLoc re-estimates every 15 s. A hash map from each departure to its
+ * current key finds it in O(1). A departure whose time didn't change only has
+ * its details refreshed in the map (no tree work); one whose time moved is
+ * deleted and re-inserted (O(log n)); new buses are inserted and ones no
+ * longer predicted deleted. An update costs O(n + c log n) for n departures,
+ * c of them changed, instead of re-sorting the board, O(n log n).
+ * Space: O(n) (the tree in WebAssembly memory, the details in JS).
+ *
+ * Where WebAssembly isn't available (the native app) or before the module has
+ * loaded, the same tree in TypeScript (lib/llrb.ts) stands in; both give the
+ * same answers.
  */
 
 export type Departure = {
@@ -38,20 +46,94 @@ export type Departure = {
   approx: boolean;
 };
 
-type Key = { target: string; at: number; id: string };
-
-const byPlaceThenTime = (a: Key, b: Key) =>
-  a.target < b.target ? -1 : a.target > b.target ? 1 : a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 /** Keeps the board for this long after a bus is due, so "Now" doesn't vanish the instant it's due. */
 export const DUE_GRACE_MS = 45_000;
 
+// ---- The WebAssembly module, loaded once, the first time a board is made ----
+
+let mod: BoardModule | null = null;
+let loading: Promise<BoardModule | null> | null = null;
+const readyListeners = new Set<() => void>();
+
+export function loadBoardEngine(): Promise<BoardModule | null> {
+  if (!loading) {
+    loading = (async () => {
+      if (typeof createBoardModule !== 'function' || typeof WebAssembly === 'undefined') return null;
+      try {
+        mod = await createBoardModule();
+        readyListeners.forEach((fn) => fn());
+        readyListeners.clear();
+        return mod;
+      } catch (e) {
+        console.warn('Departures board WebAssembly module failed to load; using the TypeScript tree', e);
+        return null;
+      }
+    })();
+  }
+  return loading;
+}
+
+/** Keys as numbers: places and departures get small integer ids (the C++ key is (int, double, int)). */
+type NumKey = { place: number; at: number; num: number };
+const byPlaceThenTime = (a: NumKey, b: NumKey) => a.place - b.place || a.at - b.at || a.num - b.num;
+const ROWS_MAX = 64;
+
 export class DepartureBoard {
-  private readonly tree = new LLRBTree<Key, Departure>(byPlaceThenTime);
-  private readonly keyOf = new Map<string, Key>();
+  // The tree in WebAssembly (handle and output buffers), or null until it's loaded.
+  private wasm: { m: BoardModule; h: number; outIds: number; outAt: number } | null = null;
+  // The TypeScript tree, used until then (and where there's no WebAssembly).
+  private ts: LLRBTree<NumKey, true> | null = new LLRBTree<NumKey, true>(byPlaceThenTime);
+  // String ids to small integers, and back.
+  private readonly placeNum = new Map<string, number>();
+  private readonly depNum = new Map<string, number>();
+  private readonly byNum: Departure[] = [];
+  // Each departure's current key: finds the old key in O(1) when its time moves.
+  private readonly keyOf = new Map<string, NumKey>();
+
+  constructor() {
+    if (mod) this.attach(mod);
+    else {
+      readyListeners.add(this.onReady);
+      void loadBoardEngine();
+    }
+  }
+
+  private onReady = () => {
+    if (mod) this.attach(mod);
+  };
+
+  /** Moves to the C++ tree, carrying over whatever the TypeScript tree holds. */
+  private attach(m: BoardModule) {
+    if (this.wasm) return;
+    const h = m._board_create();
+    for (const k of this.keyOf.values()) m._board_insert(h, k.place, k.at, k.num);
+    this.wasm = { m, h, outIds: m._malloc(ROWS_MAX * 4), outAt: m._malloc(ROWS_MAX * 8) };
+    this.ts = null;
+  }
+
+  /** Which tree is answering: 'wasm' (C++) or 'ts'. */
+  get engine(): 'wasm' | 'ts' {
+    return this.wasm ? 'wasm' : 'ts';
+  }
 
   get size() {
-    return this.tree.size;
+    return this.wasm ? this.wasm.m._board_size(this.wasm.h) : (this.ts?.size ?? 0);
+  }
+
+  private insert(k: NumKey) {
+    if (this.wasm) this.wasm.m._board_insert(this.wasm.h, k.place, k.at, k.num);
+    else this.ts?.set(k, true);
+  }
+
+  private erase(k: NumKey) {
+    if (this.wasm) this.wasm.m._board_erase(this.wasm.h, k.place, k.at, k.num);
+    else this.ts?.delete(k);
+  }
+
+  private intern(map: Map<string, number>, s: string) {
+    let n = map.get(s);
+    if (n === undefined) map.set(s, (n = map.size));
+    return n;
   }
 
   /**
@@ -65,22 +147,22 @@ export class DepartureBoard {
     const seen = new Set<string>();
     for (const d of latest) {
       seen.add(d.id);
+      const num = this.intern(this.depNum, d.id);
+      const place = this.intern(this.placeNum, d.target);
+      this.byNum[num] = d; // the details, refreshed every time
       const old = this.keyOf.get(d.id);
-      if (old && old.at === d.at && old.target === d.target) {
-        this.tree.set(old, d); // same spot in the order; refresh the details
-        continue;
-      }
+      if (old && old.at === d.at && old.place === place) continue; // same spot in the order: no tree work
       if (old) {
-        this.tree.delete(old);
+        this.erase(old);
         moved++;
       } else added++;
-      const key = { target: d.target, at: d.at, id: d.id };
-      this.tree.set(key, d);
+      const key = { place, at: d.at, num };
+      this.insert(key);
       this.keyOf.set(d.id, key);
     }
     for (const [id, key] of this.keyOf) {
       if (seen.has(id)) continue;
-      this.tree.delete(key);
+      this.erase(key);
       this.keyOf.delete(id);
       removed++;
     }
@@ -89,18 +171,71 @@ export class DepartureBoard {
 
   /** The next departures at a place from `now`, soonest first: one range query. */
   upcoming(target: string, now: number, withinMs = 60 * 60_000, limit = 6): Departure[] {
-    return this.tree.range({ target, at: now - DUE_GRACE_MS, id: '' }, { target, at: now + withinMs, id: '￿' }, limit).map((e) => e.value);
+    const place = this.placeNum.get(target);
+    if (place === undefined) return [];
+    const from = now - DUE_GRACE_MS;
+    const to = now + withinMs;
+    const n = Math.min(limit, ROWS_MAX);
+    if (this.wasm) {
+      const { m, h, outIds, outAt } = this.wasm;
+      const count = m._board_range(h, place, from, to, n, outIds, outAt);
+      // Read the heap after the call: its views are replaced if memory grew.
+      const ids = m.HEAP32;
+      const out: Departure[] = [];
+      for (let i = 0; i < count; i++) out.push(this.byNum[ids[outIds / 4 + i]]);
+      return out;
+    }
+    return (this.ts?.range({ place, at: from, num: -1 }, { place, at: to, num: Number.MAX_SAFE_INTEGER }, n) ?? []).map(
+      (e) => this.byNum[e.key.num],
+    );
   }
 
   /** The very next departure at a place, if any: one ceiling query. */
   next(target: string, now: number): Departure | undefined {
-    const hit = this.tree.ceiling({ target, at: now - DUE_GRACE_MS, id: '' });
-    return hit && hit.key.target === target ? hit.value : undefined;
+    const place = this.placeNum.get(target);
+    if (place === undefined) return undefined;
+    const from = now - DUE_GRACE_MS;
+    if (this.wasm) {
+      const { m, h, outIds, outAt } = this.wasm;
+      if (!m._board_next(h, place, from, outIds, outAt)) return undefined;
+      return this.byNum[m.HEAP32[outIds / 4]];
+    }
+    const hit = this.ts?.ceiling({ place, at: from, num: -1 });
+    return hit && hit.key.place === place ? this.byNum[hit.key.num] : undefined;
   }
 
-  /** For tests. */
-  check() {
-    return this.tree.check();
+  /** null if every red-black invariant holds (for tests). */
+  check(): string | null {
+    if (this.wasm) {
+      const code = this.wasm.m._board_check(this.wasm.h);
+      return code === 0 ? null : `C++ tree invariant ${code} broken`;
+    }
+    return this.ts?.check() ?? null;
+  }
+
+  /** Frees the C++ tree (leaving the page); resume() rebuilds it from the departures it still knows. */
+  dispose() {
+    readyListeners.delete(this.onReady);
+    if (!this.wasm) return;
+    const { m, h, outIds, outAt } = this.wasm;
+    m._board_free(h);
+    m._free(outIds);
+    m._free(outAt);
+    this.wasm = null;
+  }
+
+  /** Back on the page: the C++ tree if it's loaded, else the TypeScript one, holding every known departure. */
+  resume() {
+    if (this.wasm) return;
+    if (mod) {
+      this.attach(mod);
+      return;
+    }
+    if (!this.ts) {
+      this.ts = new LLRBTree<NumKey, true>(byPlaceThenTime);
+      for (const k of this.keyOf.values()) this.ts.set(k, true);
+    }
+    readyListeners.add(this.onReady);
   }
 }
 
