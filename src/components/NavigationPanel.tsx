@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { TRAVEL_MODES, arrivalTime, formatMiles, type TravelMode } from '@/lib/geo';
 import { MANEUVER_ICON, type Step } from '@/lib/routing/directions';
 import type { Route } from '@/lib/routing/router';

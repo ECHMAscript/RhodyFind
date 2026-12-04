@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Image, ImageBackground, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { router } from 'expo-router';
 import { Header } from '@/components/Header';
 import { EventTicket, Pennants } from '@/components/CampusLife';

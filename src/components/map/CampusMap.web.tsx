@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, Polygon, TileLayer, Tooltip, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { CATEGORY_META, LOCATION_BY_ID, URI_CENTER, type CampusLocation, type IconName } from '@/data/locations';
 import { PARKING_AREAS, PARKING_KIND_META, type ParkingArea } from '@/data/parking';
 import { colors } from '@/theme';

@@ -1,5 +1,5 @@
 import { Image, StyleSheet, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { CATEGORY_META, type CampusLocation } from '@/data/locations';
 import { placePhoto } from '@/data/placeDetails';
 import { colors, imageFill } from '@/theme';

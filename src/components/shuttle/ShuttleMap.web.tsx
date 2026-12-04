@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, MapContainer, Polygon, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { ROUTE_INFO, decodePolyline, type ShuttleRoute } from '@/data/shuttle';
 import type { LatLng } from '@/lib/geo';
 import type { ShuttleLive } from '@/lib/shuttleLive';

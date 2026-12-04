@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { router, useLocalSearchParams } from 'expo-router';
 import { BottomSheet, SHEET_HANDLE_HEIGHT, sheetPeekHeight } from '@/components/BottomSheet';
 import { PlaceThumb } from '@/components/PlaceThumb';

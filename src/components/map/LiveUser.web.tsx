@@ -97,19 +97,25 @@ export function LiveUser({
   const [initial] = useState<L.LatLngTuple>(() => [fix.position.lat, fix.position.lng]);
   const fixRef = useRef(fix);
   const followRef = useRef(follow);
+  // Restarts the animation loop, which sleeps while the dot has nothing to do.
+  const wakeRef = useRef<() => void>(() => {});
   useEffect(() => {
     fixRef.current = fix;
+    wakeRef.current();
   }, [fix]);
   useEffect(() => {
     followRef.current = follow;
+    wakeRef.current();
   }, [follow]);
   const insetRef = useRef(bottomInset);
   useEffect(() => {
     insetRef.current = bottomInset;
+    wakeRef.current();
   }, [bottomInset]);
   const snapRef = useRef(snapTo);
   useEffect(() => {
     snapRef.current = snapTo;
+    wakeRef.current();
   }, [snapTo]);
   const compassRef = useRef(compass);
   useEffect(() => {
@@ -196,6 +202,10 @@ export function LiveUser({
     map.on('zoomstart', onZoomStart);
     map.on('zoomend', onZoomEnd);
 
+    // Frames in a row where nothing moved. After a short run the loop sleeps
+    // (no work, no battery) until a new fix or setting wakes it: a phone
+    // standing still would otherwise redraw 60 times a second for nothing.
+    let idle = 0;
     const frame = (now: number) => {
       const frameMs = Math.min(now - last, 100);
       last = now;
@@ -222,10 +232,22 @@ export function LiveUser({
           map.panTo(cameraCenter(ll, map.getZoom()), { animate: false, noMoveStart: true });
         }
       }
+      const settled = !moved && !insetMoved && (!followRef.current || (zoomedIn && !zooming));
+      idle = settled ? idle + 1 : 0;
+      raf = idle > 30 ? 0 : requestAnimationFrame(frame);
+    };
+    const wake = () => {
+      idle = 0;
+      if (raf) return;
+      last = performance.now();
       raf = requestAnimationFrame(frame);
     };
+    wakeRef.current = wake;
+    map.on('zoomend', wake);
     raf = requestAnimationFrame(frame);
     return () => {
+      wakeRef.current = () => {};
+      map.off('zoomend', wake);
       cancelAnimationFrame(raf);
       map.off('zoomstart', onZoomStart);
       map.off('zoomend', onZoomEnd);

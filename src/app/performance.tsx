@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { Header } from '@/components/Header';
 import { BenchmarkChart, SERIES, fmtUs } from '@/components/BenchmarkChart';
 import nativeResults from '@/data/benchmarkNative.json';

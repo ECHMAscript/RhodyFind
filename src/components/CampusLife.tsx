@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { categoryMeta, dateParts, isOngoing, monogram, shortDate, themeMeta, timeRange, type ClubEvent } from '@/data/campusLife';
 import { LOCATION_BY_ID } from '@/data/locations';
 import { colors, radius, shadow } from '@/theme';

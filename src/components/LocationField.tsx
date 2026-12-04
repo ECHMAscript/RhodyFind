@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { CATEGORY_META, type CampusLocation } from '@/data/locations';
 import { searchByName } from '@/lib/search';
 import { colors, radius, shadow } from '@/theme';

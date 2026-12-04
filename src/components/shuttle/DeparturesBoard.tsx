@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { ROUTE_INFO, routeSchedule, type ShuttleRoute } from '@/data/shuttle';
 import type { DepartureBoard } from '@/lib/departures';
 import type { Stop } from '@/lib/shuttlePlace';

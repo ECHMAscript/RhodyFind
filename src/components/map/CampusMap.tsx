@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { CATEGORY_META, URI_CENTER } from '@/data/locations';
 import { PARKING_AREAS, PARKING_KIND_META } from '@/data/parking';
 import type { LatLng } from '@/lib/geo';

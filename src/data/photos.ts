@@ -12,12 +12,12 @@ export type Photo = {
 // credit. Resized for the web; the originals are at each `url`.
 export const PHOTOS = {
   quad: {
-    source: require('../../assets/campus/quad.jpg'),
+    source: require('../../assets/campus/quad.webp'),
     credit: 'Wasted Time R, copyrighted free use',
     url: 'https://commons.wikimedia.org/wiki/File:URIQuad.jpg',
   },
   aerial: {
-    source: require('../../assets/campus/aerial.jpg'),
+    source: require('../../assets/campus/aerial.webp'),
     credit: 'Quintin Soloviev, CC BY 4.0',
     url: 'https://commons.wikimedia.org/wiki/File:University_of_Rhode_Island_campus_aerial_view.jpg',
   },

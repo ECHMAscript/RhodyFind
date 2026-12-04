@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@/components/Icon';
 import { TRAVEL_MODES, type TravelMode } from '@/lib/geo';
 import { colors, radius } from '@/theme';
 
