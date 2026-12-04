@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Header } from '@/components/Header';
+import { DeparturesBoard } from '@/components/shuttle/DeparturesBoard';
+import { ExpandableFrame } from '@/components/shuttle/ExpandableFrame';
 import { ShuttleMap } from '@/components/shuttle/ShuttleMap';
+import type { ShuttleMapHandle } from '@/components/shuttle/types';
 import {
   FACTS,
   FINALS_NOTE,
@@ -19,6 +22,8 @@ import {
 } from '@/data/shuttle';
 import type { IconName } from '@/data/locations';
 import { useShuttleLive } from '@/lib/shuttleLive';
+import { useShuttleBoard } from '@/lib/useShuttleBoard';
+import { requestCompassPermission } from '@/lib/useCompass';
 import { breakpoints, colors, radius, shadow } from '@/theme';
 
 const GOLD = '#F2B705';
@@ -50,6 +55,39 @@ export default function ShuttleScreen() {
   const [enabled, setEnabled] = useState(() => new Set(SNAPSHOT_ROUTES.map((r) => r.id)));
   const [focus, setFocus] = useState<number>();
   const [panel, setPanel] = useState(false);
+  // Where you are, the stop (or building) the departures board is for, and the board.
+  const sb = useShuttleBoard(live);
+  // The map, pulled open to fill the screen.
+  const [expanded, setExpanded] = useState(false);
+  const mapHandle = useRef<ShuttleMapHandle | null>(null);
+  const onMapReady = useCallback((h: ShuttleMapHandle) => {
+    mapHandle.current = h;
+  }, []);
+  const onShift = useCallback((dx: number, dy: number) => mapHandle.current?.shifted(dx, dy), []);
+  const onGlide = useCallback((dx: number, dy: number, ms: number) => mapHandle.current?.glide(dx, dy, ms), []);
+  const collapse = useCallback(() => setExpanded(false), []);
+  // Opens or closes the frame at once, from the tap itself (see ExpandableFrame).
+  const frameMove = useRef<((open: boolean) => void) | null>(null);
+  const onFrameHandle = useCallback((move: (open: boolean) => void) => {
+    frameMove.current = move;
+  }, []);
+  const pick = sb.pick;
+  const pickFromMap = useCallback(
+    (id: number) => {
+      pick(id);
+      setExpanded(false);
+    },
+    [pick],
+  );
+  useEffect(() => {
+    // Filling the screen, the mouse wheel zooms the map; in the page it scrolls the page.
+    mapHandle.current?.wheelZoom(expanded);
+  }, [expanded]);
+  const locate = () => {
+    // iPhones only share the compass after a tap asks for it.
+    requestCompassPermission();
+    if (sb.fix) mapHandle.current?.centerOn(sb.fix.position, 17);
+  };
 
   const buses = [...live.tracks.values()];
   const runningByRoute = new Map<number, number>();
@@ -151,7 +189,13 @@ export default function ShuttleScreen() {
           })}
         </ScrollView>
       </View>
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 56 }} onScroll={onScroll} scrollEventThrottle={100}>
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={{ paddingBottom: 56 }}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
+        scrollEnabled={!expanded}
+      >
         {/* Hero */}
         <LinearGradient
           colors={[colors.navy, '#0B3B7A']}
@@ -190,73 +234,111 @@ export default function ShuttleScreen() {
                   <Title icon="map-marker-radius" text="Live shuttle map" />
                   <UpdatedAgo status={live.status} updatedAt={live.updatedAt} />
                 </View>
-                <View style={[styles.mapBox, { height: mapHeight }]}>
-                  <ShuttleMap live={live} showRoutes={showRoutes} enabled={enabled} focus={focus} height={mapHeight} />
-                  {/* The Routes overlay: one tap highlights every route; the list picks which */}
-                  <View style={styles.overlay} pointerEvents="box-none">
-                    <Pressable
-                      onPress={() => {
-                        if (!showRoutes) {
-                          setShowRoutes(true);
-                          setPanel(true);
-                        } else setPanel((p) => !p);
-                      }}
-                      style={[styles.routesBtn, showRoutes && styles.routesBtnOn]}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: panel }}
-                      accessibilityLabel="Routes"
-                    >
-                      <MaterialCommunityIcons name="layers-outline" size={18} color={showRoutes ? colors.white : colors.navy} />
-                      <Text style={[styles.routesBtnText, showRoutes && { color: colors.white }]}>Routes</Text>
-                      <MaterialCommunityIcons
-                        name={panel ? 'chevron-up' : 'chevron-down'}
-                        size={18}
-                        color={showRoutes ? colors.white : colors.navy}
-                      />
-                    </Pressable>
-                    {panel && (
-                      <View style={styles.routesPanel}>
-                        {routes.map((r) => {
-                          const on = enabled.has(r.id);
-                          const n = runningByRoute.get(r.id) ?? 0;
-                          return (
-                            <Pressable
-                              key={r.id}
-                              onPress={() => toggleRoute(r.id)}
-                              style={styles.routeToggle}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: on }}
-                            >
-                              <MaterialCommunityIcons
-                                name={on ? 'checkbox-marked' : 'checkbox-blank-outline'}
-                                size={20}
-                                color={on ? colors.navy : colors.gray}
-                              />
-                              <View style={[styles.swatch, { backgroundColor: r.color }]} />
-                              <Text style={styles.routeToggleText} numberOfLines={1}>
-                                {ROUTE_INFO[r.id]?.short ?? r.name}
-                              </Text>
-                              {n > 0 && <Text style={styles.routeToggleLive}>{n} live</Text>}
+                <View style={{ height: mapHeight }}>
+                  <ExpandableFrame expanded={expanded} onCollapse={collapse} onShift={onShift} onHandle={onFrameHandle} onGlide={onGlide}>
+                    <ShuttleMap
+                      live={live}
+                      showRoutes={showRoutes}
+                      enabled={enabled}
+                      focus={focus}
+                      height={mapHeight}
+                      userFix={sb.fix}
+                      compass={sb.compass}
+                      target={sb.mapTarget}
+                      walkPath={sb.walkPath}
+                      onPickStop={pickFromMap}
+                      onReady={onMapReady}
+                    />
+                    {/* Expand and locate */}
+                    <View style={styles.mapTools} pointerEvents="box-none">
+                      <Pressable
+                        onPress={() => {
+                          requestCompassPermission();
+                          frameMove.current?.(!expanded);
+                          setExpanded(!expanded);
+                        }}
+                        style={[styles.toolBtn, expanded && styles.toolBtnOn]}
+                        accessibilityRole="button"
+                        accessibilityLabel={expanded ? 'Shrink the map' : 'Enlarge the map'}
+                      >
+                        <MaterialCommunityIcons
+                          name={expanded ? 'arrow-collapse' : 'arrow-expand'}
+                          size={20}
+                          color={expanded ? colors.white : colors.navy}
+                        />
+                      </Pressable>
+                      {sb.fix && (
+                        <Pressable onPress={locate} style={styles.toolBtn} accessibilityRole="button" accessibilityLabel="Show where I am">
+                          <MaterialCommunityIcons name="crosshairs-gps" size={20} color="#1F5FD1" />
+                        </Pressable>
+                      )}
+                    </View>
+                    {/* The Routes overlay: one tap highlights every route; the list picks which */}
+                    <View style={styles.overlay} pointerEvents="box-none">
+                      <Pressable
+                        onPress={() => {
+                          if (!showRoutes) {
+                            setShowRoutes(true);
+                            setPanel(true);
+                          } else setPanel((p) => !p);
+                        }}
+                        style={[styles.routesBtn, showRoutes && styles.routesBtnOn]}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: panel }}
+                        accessibilityLabel="Routes"
+                      >
+                        <MaterialCommunityIcons name="layers-outline" size={18} color={showRoutes ? colors.white : colors.navy} />
+                        <Text style={[styles.routesBtnText, showRoutes && { color: colors.white }]}>Routes</Text>
+                        <MaterialCommunityIcons
+                          name={panel ? 'chevron-up' : 'chevron-down'}
+                          size={18}
+                          color={showRoutes ? colors.white : colors.navy}
+                        />
+                      </Pressable>
+                      {panel && (
+                        <View style={styles.routesPanel}>
+                          {routes.map((r) => {
+                            const on = enabled.has(r.id);
+                            const n = runningByRoute.get(r.id) ?? 0;
+                            return (
+                              <Pressable
+                                key={r.id}
+                                onPress={() => toggleRoute(r.id)}
+                                style={styles.routeToggle}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: on }}
+                              >
+                                <MaterialCommunityIcons
+                                  name={on ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                                  size={20}
+                                  color={on ? colors.navy : colors.gray}
+                                />
+                                <View style={[styles.swatch, { backgroundColor: r.color }]} />
+                                <Text style={styles.routeToggleText} numberOfLines={1}>
+                                  {ROUTE_INFO[r.id]?.short ?? r.name}
+                                </Text>
+                                {n > 0 && <Text style={styles.routeToggleLive}>{n} live</Text>}
+                              </Pressable>
+                            );
+                          })}
+                          <View style={styles.panelFoot}>
+                            <Pressable onPress={() => setEnabled(new Set(routes.map((r) => r.id)))}>
+                              <Text style={styles.panelLink}>All</Text>
                             </Pressable>
-                          );
-                        })}
-                        <View style={styles.panelFoot}>
-                          <Pressable onPress={() => setEnabled(new Set(routes.map((r) => r.id)))}>
-                            <Text style={styles.panelLink}>All</Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => {
-                              setShowRoutes(false);
-                              setPanel(false);
-                              setFocus(undefined);
-                            }}
-                          >
-                            <Text style={styles.panelLink}>Hide routes</Text>
-                          </Pressable>
+                            <Pressable
+                              onPress={() => {
+                                setShowRoutes(false);
+                                setPanel(false);
+                                setFocus(undefined);
+                              }}
+                            >
+                              <Text style={styles.panelLink}>Hide routes</Text>
+                            </Pressable>
+                          </View>
                         </View>
-                      </View>
-                    )}
-                  </View>
+                      )}
+                    </View>
+                  </ExpandableFrame>
                 </View>
                 {/* Buses on the road */}
                 <View style={styles.busList}>
@@ -293,6 +375,23 @@ export default function ShuttleScreen() {
 
             {/* Side: run times, fares, sign up */}
             <View style={[styles.sideCol, wide && { flex: 1 }]} onLayout={(e) => void pos.set('side', e.nativeEvent.layout.y)}>
+              {sb.where && (
+                <DeparturesBoard
+                  board={sb.board}
+                  version={sb.version}
+                  where={sb.where}
+                  routes={routes}
+                  stops={sb.stops}
+                  loading={sb.loading}
+                  picked={sb.picked}
+                  onPick={sb.pick}
+                  onUseNearest={sb.backToNearest}
+                  onShowOnMap={() => {
+                    jump('map');
+                    if (sb.mapTarget) mapHandle.current?.centerOn(sb.mapTarget, 17);
+                  }}
+                />
+              )}
               <Card>
                 <Title icon="clock-outline" text="Running today" />
                 {routes.map((r) => {
@@ -642,7 +741,22 @@ const styles = StyleSheet.create({
   freePillText: { color: colors.navy, fontWeight: '900', fontSize: 14 },
 
   // The map's moving layers stay painted inside its own box, so the page around it scrolls cleanly.
-  mapBox: { overflow: 'hidden', ...(Platform.OS === 'web' ? ({ isolation: 'isolate', contain: 'paint' } as object) : null) },
+  mapTools: { position: 'absolute', top: 12, left: 12, zIndex: 1000, gap: 8 },
+  toolBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: '#041E42',
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  toolBtnOn: { backgroundColor: colors.navy, borderColor: colors.navy },
   tabsWrap: { backgroundColor: colors.background, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
   tabs: { gap: 8, paddingHorizontal: 24, minWidth: '100%', justifyContent: 'center' },
   tab: {

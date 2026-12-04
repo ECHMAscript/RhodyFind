@@ -45,7 +45,8 @@
     "bench:cpp": "make -C cpp bench",
     "build:wasm": "make -C cpp wasm",
     "build:campus-life": "node scripts/build-campus-life.mjs",
-    "build:shuttle": "node scripts/build-shuttle.mjs"
+    "build:shuttle": "node scripts/build-shuttle.mjs",
+    "build:footprints": "npx -y tsx@4.19.2 scripts/build-footprints.ts"
   },
   "private": true
 }

@@ -1,5 +1,5 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, ZoomControl, useMap } from 'react-leaflet';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { CircleMarker, MapContainer, Polygon, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -8,7 +8,8 @@ import type { LatLng } from '@/lib/geo';
 import type { ShuttleLive } from '@/lib/shuttleLive';
 import { ON_LINE_M, buildTrack, forwardGap, pointAt, project, type RouteTrack } from '@/lib/routeTrack';
 import { colors } from '@/theme';
-import type { ShuttleMapProps } from './types';
+import { LiveUser, type FrameListener } from '@/components/map/LiveUser.web';
+import type { ShuttleMapHandle, ShuttleMapProps } from './types';
 
 // A bus glides from where it's drawn to its newest position over about one
 // poll, so it never jumps; a jump this big (a GPS reset) is drawn at once.
@@ -242,10 +243,51 @@ function Frame({ lines, focus }: { lines: Map<number, LatLng[]>; focus?: number 
   return null;
 }
 
+/** Hands the page a few map controls (resizing for the expand animation, wheel zoom, centering). */
+function Handle({ onReady }: { onReady?: (h: ShuttleMapHandle) => void }) {
+  const map = useMap();
+  useEffect(() => {
+    onReady?.({
+      shifted(dx, dy) {
+        // Keep the top-left corner's ground where it was, then slide the view
+        // so what was under the old box is still under it on screen.
+        map.invalidateSize({ pan: false, animate: false });
+        if (dx || dy) map.panBy([-dx, -dy], { animate: false });
+      },
+      glide(dx, dy, ms) {
+        map.panBy([-dx, -dy], { animate: true, duration: ms / 1000, easeLinearity: 0.2 });
+      },
+      wheelZoom(on) {
+        if (on) map.scrollWheelZoom.enable();
+        else map.scrollWheelZoom.disable();
+      },
+      centerOn(p, zoom) {
+        map.setView([p.lat, p.lng], zoom ?? Math.max(map.getZoom(), 17), { animate: true });
+      },
+    });
+  }, [map, onReady]);
+  return null;
+}
+
+const GOLD = '#F2B705';
+
 const minutes = (s: number) => (s < 60 ? 'Arriving' : `${Math.round(s / 60)} min`);
 
-export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, focus, height }: ShuttleMapProps) {
+export const ShuttleMap = memo(function ShuttleMap({
+  live,
+  showRoutes,
+  enabled,
+  focus,
+  height,
+  userFix,
+  compass,
+  target,
+  walkPath,
+  onPickStop,
+  onReady,
+}: ShuttleMapProps) {
   const routes: ShuttleRoute[] = live.routes;
+  const [frameListeners] = useState(() => new Set<FrameListener>());
   // Decoded once per route line: O(P) points in all.
   const lines = useMemo(() => new Map(routes.map((r) => [r.id, decodePolyline(r.line)])), [routes]);
   // Each route line flattened once for snapping buses onto it: O(P).
@@ -271,7 +313,13 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
   return (
     // The map sits inside a long page: the mouse wheel scrolls the page, not the
     // map (zoom with the buttons, a pinch or a double-click).
-    <MapContainer center={[41.4875, -71.531]} zoom={15} zoomControl={false} scrollWheelZoom={false} style={{ width: '100%', height }}>
+    <MapContainer
+      center={[41.4875, -71.531]}
+      zoom={15}
+      zoomControl={false}
+      scrollWheelZoom={false}
+      style={{ width: '100%', height: '100%', minHeight: height }}
+    >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · shuttle data: TransLoc'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -331,11 +379,55 @@ export const ShuttleMap = memo(function ShuttleMap({ live, showRoutes, enabled, 
                         </div>
                       );
                     })}
+                  {onPickStop && (
+                    <button
+                      type="button"
+                      onClick={() => onPickStop(id)}
+                      style={{
+                        marginTop: 8,
+                        width: '100%',
+                        border: 0,
+                        borderRadius: 999,
+                        padding: '6px 10px',
+                        background: colors.navy,
+                        color: '#fff',
+                        font: '800 12px system-ui',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Departures here
+                    </button>
+                  )}
                 </div>
               </Popup>
             </CircleMarker>
           ))}
+      {walkPath && walkPath.length > 1 && (
+        <Polyline
+          positions={walkPath.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
+          pathOptions={{ color: '#1F5FD1', weight: 4, opacity: 0.9, dashArray: '2 8', lineCap: 'round' }}
+        />
+      )}
+      {target?.outline && (
+        <Polygon
+          positions={target.outline.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
+          pathOptions={{ color: GOLD, weight: 3, fillColor: GOLD, fillOpacity: 0.18 }}
+        />
+      )}
+      {target && (
+        <CircleMarker
+          center={[target.lat, target.lng]}
+          radius={target.kind === 'stop' ? 11 : 7}
+          pathOptions={{ color: GOLD, weight: 4, fillColor: colors.navy, fillOpacity: target.kind === 'stop' ? 0.9 : 0 }}
+        >
+          <Tooltip permanent direction="top" offset={[0, -12]}>
+            <b>{target.kind === 'stop' ? 'Your stop' : 'You’re here'}</b> · {target.name}
+          </Tooltip>
+        </CircleMarker>
+      )}
       <Buses live={live} routeColor={colorOf} tracks={routeTracks} visibleRoutes={busFilter} />
+      {userFix && <LiveUser fix={userFix} follow={false} bottomInset={0} frameListeners={frameListeners} compass={compass} />}
+      <Handle onReady={onReady} />
     </MapContainer>
   );
 });

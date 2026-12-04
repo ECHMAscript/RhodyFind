@@ -34,6 +34,9 @@ type Status = 'loading' | 'live' | 'error';
 export function createShuttleLive() {
   const tracks = new Map<number, Track>();
   const arrivals = new Map<number, number[]>();
+  // The same estimates by bus, for the departures board: route stop -> each bus's seconds to it.
+  const estimates = new Map<number, { vehicleId: number; seconds: number }[]>();
+  let estimatesAt = 0;
   let routes: ShuttleRoute[] = SNAPSHOT_ROUTES;
   let status: Status = 'loading';
   let updatedAt = 0;
@@ -78,9 +81,16 @@ export function createShuttleLive() {
       for (const v of list) {
         seen.add(v.VehicleID);
         // The feed says how old each position is; date it on our clock.
-        const sample: Sample = { lat: v.Latitude, lng: v.Longitude, heading: v.Heading, speed: v.GroundSpeed, at: now - (v.Seconds ?? 0) * 1000 };
+        const sample: Sample = {
+          lat: v.Latitude,
+          lng: v.Longitude,
+          heading: v.Heading,
+          speed: v.GroundSpeed,
+          at: now - (v.Seconds ?? 0) * 1000,
+        };
         const t = tracks.get(v.VehicleID);
-        if (!t) tracks.set(v.VehicleID, { id: v.VehicleID, name: v.Name, routeId: v.RouteID, onRoute: v.IsOnRoute, prev: sample, next: sample });
+        if (!t)
+          tracks.set(v.VehicleID, { id: v.VehicleID, name: v.Name, routeId: v.RouteID, onRoute: v.IsOnRoute, prev: sample, next: sample });
         else {
           t.routeId = v.RouteID;
           t.onRoute = v.IsOnRoute;
@@ -108,15 +118,20 @@ export function createShuttleLive() {
     if (!running) return;
     try {
       const ids = routes.map((r) => r.id).join(',');
-      const list: { RouteStopID: number; VehicleEstimates: { SecondsToStop: number; OnRoute: boolean }[] }[] = await getJson(
-        `GetRouteStopArrivals?apiKey=&routeIds=${ids}&version=2`,
-      );
+      const list: { RouteStopID: number; VehicleEstimates: { SecondsToStop: number; OnRoute: boolean; VehicleID: number }[] }[] =
+        await getJson(`GetRouteStopArrivals?apiKey=&routeIds=${ids}&version=2`);
       arrivals.clear();
+      estimates.clear();
+      estimatesAt = Date.now();
       for (const a of list) {
-        const secs = a.VehicleEstimates.filter((v) => v.OnRoute && v.SecondsToStop >= 0)
-          .map((v) => v.SecondsToStop)
-          .sort((x, y) => x - y);
+        const on = (a.VehicleEstimates ?? []).filter((v) => v.OnRoute && v.SecondsToStop >= 0);
+        const secs = on.map((v) => v.SecondsToStop).sort((x, y) => x - y);
         if (secs.length) arrivals.set(a.RouteStopID, secs);
+        if (on.length)
+          estimates.set(
+            a.RouteStopID,
+            on.map((v) => ({ vehicleId: v.VehicleID, seconds: v.SecondsToStop })),
+          );
       }
       emit();
     } catch {
@@ -134,7 +149,15 @@ export function createShuttleLive() {
         EncodedPolyline: string;
         IsVisibleOnMap: boolean;
         Order: number;
-        Stops: { RouteStopID: number; AddressID: number; Description: string; Line1: string; Latitude: number; Longitude: number; Order: number }[];
+        Stops: {
+          RouteStopID: number;
+          AddressID: number;
+          Description: string;
+          Line1: string;
+          Latitude: number;
+          Longitude: number;
+          Order: number;
+        }[];
       }[] = await getJson('GetRoutesForMapWithScheduleWithEncodedLine?apiKey=&isDispatch=false');
       const fresh = raw
         .filter((r) => r.IsVisibleOnMap && r.EncodedPolyline)
@@ -146,7 +169,13 @@ export function createShuttleLive() {
           line: r.EncodedPolyline,
           stops: [...(r.Stops ?? [])]
             .sort((a, b) => a.Order - b.Order)
-            .map((s) => ({ id: s.RouteStopID, stopId: s.AddressID, name: (s.Description || s.Line1 || '').trim(), lat: s.Latitude, lng: s.Longitude })),
+            .map((s) => ({
+              id: s.RouteStopID,
+              stopId: s.AddressID,
+              name: (s.Description || s.Line1 || '').trim(),
+              lat: s.Latitude,
+              lng: s.Longitude,
+            })),
         }));
       if (fresh.length) {
         routes = fresh;
@@ -180,6 +209,11 @@ export function createShuttleLive() {
   return {
     tracks,
     arrivals,
+    estimates,
+    /** When the arrival estimates were fetched (Date.now() clock). */
+    get estimatesAt() {
+      return estimatesAt;
+    },
     get routes() {
       return routes;
     },
