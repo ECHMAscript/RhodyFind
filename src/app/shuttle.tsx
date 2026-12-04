@@ -890,7 +890,8 @@ const styles = StyleSheet.create({
   sourceRow: { gap: 4, marginTop: 4 },
 
   routeCards: { gap: 14 },
-  routeCardsWide: { flexDirection: 'row', flexWrap: 'wrap' },
+  // Each card keeps its own height: opening one card's stops doesn't stretch its neighbors.
+  routeCardsWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
   routeCard: {
     flexGrow: 1,
     backgroundColor: colors.white,
