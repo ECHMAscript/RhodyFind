@@ -129,7 +129,10 @@ export function advanceAlong(path: LatLng[], from: { index: number; point: LatLn
 export function smoothToward(shown: LatLng, target: LatLng, frameMs: number): LatLng {
   const dy = (target.lat - shown.lat) * M_PER_DEG_LAT;
   const dx = (target.lng - shown.lng) * mPerDegLng(shown.lat);
-  if (dx * dx + dy * dy > SNAP_METERS * SNAP_METERS) return target;
+  const d2 = dx * dx + dy * dy;
+  // Far: jump. Within half a centimeter: arrive exactly, so an easing that
+  // would otherwise creep closer forever lets the map's animation loop rest.
+  if (d2 > SNAP_METERS * SNAP_METERS || d2 < 0.005 * 0.005) return target;
   const a = 1 - Math.exp(-frameMs / SMOOTH_MS);
   return { lat: shown.lat + (target.lat - shown.lat) * a, lng: shown.lng + (target.lng - shown.lng) * a };
 }
