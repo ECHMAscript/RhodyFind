@@ -179,7 +179,7 @@ export function DeparturesBoard({
                 setChoosing(false);
                 onPick(s.stopId);
               }}
-              style={({ hovered }: { hovered?: boolean }) => [styles.listRow, hovered && { backgroundColor: colors.keaneyTint }]}
+              style={({ hovered }: any) => [styles.listRow, hovered && { backgroundColor: colors.keaneyTint }]}
             >
               <View style={styles.dots}>
                 {s.routeIds.map((id) => (
