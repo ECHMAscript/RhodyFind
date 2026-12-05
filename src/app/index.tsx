@@ -126,6 +126,9 @@ export default function Home() {
           source={PHOTOS.quad.source}
           resizeMode="cover"
           style={[styles.hero, mobile && styles.heroMobile]}
+          // Fill the whole banner: on the web the photo otherwise stops at its
+          // own pixel width (1,400 px), leaving wide screens half-covered.
+          imageStyle={imageFill}
           accessibilityLabel="The Quad at URI"
         >
           <LinearGradient
