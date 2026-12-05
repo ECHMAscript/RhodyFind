@@ -313,8 +313,8 @@ const styles = StyleSheet.create({
     zIndex: 1200,
     ...shadow.card,
     shadowOpacity: 0.28,
-    transitionProperty: 'transform',
-    transitionDuration: '180ms',
+    // Web only: the hover grow eases in.
+    ...({ transitionProperty: 'transform', transitionDuration: '180ms' } as object),
   },
   // Smaller on phones, where it sits over more of the page.
   fabPhone: { width: 54, height: 54, borderRadius: 27, right: 14, bottom: 14 },
