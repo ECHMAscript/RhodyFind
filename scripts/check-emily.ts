@@ -111,6 +111,87 @@ const check = (ok: boolean, msg: string) => {
   // Nonsense doesn't send anyone anywhere.
   check(!ask('purple elephant banana').reply.go, 'nonsense → no action');
 
+  // Harder questions: several parts, answered by walking the knowledge graph.
+  const tue3pm = Date.parse('2026-12-01T20:00:00Z'); // a Tuesday, 3 p.m. in Kingston
+  const hard = (q: string, memory = {}) => reply(q, { now: tue3pm, memory }).reply;
+  const coffee = hard('is there coffee near swan hall');
+  check(
+    /Coffee near Swan Hall/.test(coffee.text) && /Bru RI/.test(coffee.text) && /m\)/.test(coffee.text),
+    `coffee near a building, by distance (${coffee.text.split('\n')[1]})`,
+  );
+  const late = hard('pizza open after 11');
+  check(
+    /High 1, until midnight/.test(late.text) && !/Kingston Pizza/.test(late.text),
+    `opening hours at a time: pizza after 11 PM is High 1 only (${late.text.replace(/\n/g, ' ')})`,
+  );
+  const sat1am = reply('is high 1 open at 1am on saturday', { now: tue3pm }).reply.text;
+  check(
+    /Yes, High 1 is open Saturday at 1 AM, until 2 AM/.test(sat1am),
+    `a Friday-night close past midnight counts on Saturday morning (${sat1am.slice(0, 60)})`,
+  );
+  const cheap = hard('cheapest pizza');
+  check(/Slice of Cheese at High 1: \$5\.95/.test(cheap.text), `cheapest item from the menus (${cheap.text.split('\n')[1]})`);
+  check(/Cheeseburger at Albie’s Place: \$/.test(hard('how much is a cheeseburger at albies').text), 'a price at one restaurant');
+  check(
+    /Taste of Korea has/.test(hard('where can I get bibimbap').text) || /Taste of Korea/.test(hard('where can I get bibimbap').text),
+    'a menu item finds its restaurant',
+  );
+  const union = hard('whats happening in the union this week');
+  check(/^Events at Memorial Union this week:/.test(union.text), `events at a place in a time window (${union.text.split('\n')[1]})`);
+  const free = hard('free food tomorrow');
+  check(
+    /^Events with free food tomorrow:/.test(free.text) && /Wed, Dec 2/.test(free.text) && !/Tue, Dec 1/.test(free.text),
+    'free food, tomorrow only',
+  );
+  check(/^Buildings with elevators near The Quad:/.test(hard('buildings with elevators near the quad').text), 'a feature near a place');
+  check(
+    /^Coffee in Memorial Union:/.test(hard('coffee in the union').text) && /Dunkin/.test(hard('coffee in the union').text),
+    'food inside a building',
+  );
+  check(/^Parking lots near Ryan Center:\n• Ram Lot/.test(hard('parking near ryan center').text), 'the closest lot to the arena');
+  const far = hard('how far is hope commons from swan hall');
+  check(
+    /Hope Commons is about an? \d+ min walk \([\d.]+ mi\) from Swan Hall/.test(far.text),
+    `distance between two places by A* (${far.text})`,
+  );
+  check(
+    (hard('how do i get from the union to tyler hall').go as { fromId?: string })?.fromId === 'memorial-union',
+    'directions from one place to another',
+  );
+  check(
+    /1\. Open the Patient Portal/.test(hard('how do i book an appointment').text),
+    'an open question answered from the Health Services page (BM25)',
+  );
+  check(/copays are usually \$0 to \$15/.test(hard('what is the pharmacy copay').text), 'pharmacy copay from the site text');
+  check(/Free\. The campus shuttles/.test(hard('is the shuttle free').text), 'shuttle fare from the site text');
+  check(/no weekends/.test(hard('does the shuttle run on weekends').text), 'shuttle days from the site text');
+  check(
+    /RCF Sunday Evening Worship/.test(hard('when does rhody christian fellowship meet').text),
+    'a club’s next meeting (club → events edge)',
+  );
+  const typos = hard('dirrections to carrothers libary');
+  check((typos.go as { placeId?: string })?.placeId === 'carothers', 'three typos fixed by the typo index');
+  check(/Open right now:|open right now:/.test(hard('whats open now').text), 'what’s open now');
+
+  // Each data structure does less work than the naive way, and every answer is fast.
+  const { runEmilyBench }: typeof import('../src/features/emily/bench') = await import('../src/features/emily/bench');
+  const bench = runEmilyBench();
+  console.log(`\n      ${JSON.stringify(bench.sizes)}`);
+  for (const s of bench.steps) {
+    console.log(
+      `      ${s.step.padEnd(16)} ${s.structure.padEnd(22)} ${s.fastUs.toFixed(1).padStart(7)} µs ${String(Math.round(s.fastWork)).padStart(6)} ${s.unit}` +
+        `   vs ${s.naive}: ${s.naiveUs.toFixed(1).padStart(7)} µs ${String(Math.round(s.naiveWork)).padStart(6)}`,
+    );
+    check(
+      s.fastWork < s.naiveWork,
+      `${s.structure} reads less than “${s.naive.toLowerCase()}” (${Math.round(s.fastWork)} vs ${Math.round(s.naiveWork)} ${s.unit})`,
+    );
+  }
+  check(
+    bench.answerWorstUs < 5000,
+    `every sample answer under 5 ms (average ${(bench.answerUs / 1000).toFixed(2)} ms, slowest ${(bench.answerWorstUs / 1000).toFixed(2)} ms)`,
+  );
+
   // Speed: every answer is instant.
   const t0 = performance.now();
   for (let i = 0; i < 200; i++) ask('does swan hall have a bathroom');

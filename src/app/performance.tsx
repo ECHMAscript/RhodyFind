@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@/components/Icon';
 import { Header } from '@/components/Header';
@@ -15,10 +15,14 @@ import {
 } from '@/lib/spatial/benchmark';
 import { onSpatialEngineReady, spatialEngineReady } from '@/lib/spatial/engine';
 import { breakpoints, colors, radius, shadow } from '@/theme';
+import { FEATURES } from '@/features/flags';
 
 type Source = 'native' | 'live';
 
 const NATIVE_ROWS = nativeResults.rows as BenchRow[];
+
+// Emily's benchmark, while she's turned on (src/features/flags.ts).
+const EmilyBench = FEATURES.emily ? lazy(() => import('@/features/emily/EmilyBench')) : null;
 
 export default function PerformanceScreen() {
   const { width } = useWindowDimensions();
@@ -220,6 +224,12 @@ export default function PerformanceScreen() {
             </Text>
           </View>
         </View>
+
+        {EmilyBench && (
+          <Suspense fallback={null}>
+            <EmilyBench />
+          </Suspense>
+        )}
       </ScrollView>
     </View>
   );

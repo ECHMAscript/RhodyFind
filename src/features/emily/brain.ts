@@ -1,258 +1,41 @@
 // Emily's "brain": turns a message into a reply, with no AI service and no
-// network. It works out what the person wants (directions, a fact about a
-// building, health help, a page, small talk) by matching words, forgiving
-// typos, against the app's own data. Everything runs on the device.
+// network. Each message goes through:
 //
-// Pure: no React, no navigation. The chat (Emily.tsx) carries out the actions.
+//   1. typo fixing            symmetric-delete index (hash map)   O(w · L^d)
+//   2. finding names          Aho–Corasick over every phrase      O(n + matches)
+//   3. reading the question   a frame: time, near/in, price, ...  O(n)
+//   4. answering              knowledge-graph walks, the k-d tree, or BM25 search
+//
+// Everything runs on the device. Pure: no React, no navigation; the chat
+// (Emily.tsx) carries out the actions.
 import { CATEGORY_META, LOCATIONS, PLACES, type CampusLocation, type Category } from '@/data/locations';
 import { PLACE_DETAILS } from '@/data/placeDetails';
 import { HS, SERVICES, statusOf } from '@/data/healthServices';
 import { MENUS } from '@/data/menus';
+import { formatMiles } from '@/lib/geo';
+import { findRoute } from '@/lib/routing/router';
+import { FOODS, knowledge, openAt, understand, type Feature, type Understanding } from './knowledge';
+import { fmtMinute, parseFrame, type Frame } from './parse';
+import { clubReply, eventsReply, findReply, priceReply, searchReply } from './queries';
+import { norm } from './text';
+import type { EmilyAction, EmilyReply } from './types';
 
-export type EmilyAction =
-  /** Open the map with walking directions to a place. */
-  | { kind: 'route'; placeId: string; label: string }
-  /** Find the closest place of a kind and route there. */
-  | { kind: 'nearest'; category: Category; label: string }
-  /** A page in the app. */
-  | { kind: 'open'; href: string; label: string }
-  /** A page on another site. */
-  | { kind: 'link'; url: string; label: string }
-  | { kind: 'call'; phone: string; label: string }
-  /** A suggestion: sends this text as the person's next message. */
-  | { kind: 'ask'; text: string; label: string };
-
-export type EmilyReply = {
-  text: string;
-  /** Buttons under the reply. */
-  actions?: EmilyAction[];
-  /** An action to carry out right away (the person asked to be taken somewhere). */
-  go?: EmilyAction;
-};
+export type { EmilyAction, EmilyReply } from './types';
 
 /** What Emily remembers between messages, for follow-ups ("does it have an elevator?"). */
 export type EmilyMemory = { placeId?: string; attr?: Attr };
 
-// ------------------------------------------------------------------ Words
-
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[’‘`]/g, "'")
-    .replace(/'s\b/g, 's')
-    .replace(/'/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-
-const tokens = (s: string) => norm(s).split(' ').filter(Boolean);
-
-/** Edit distance with transpositions, stopping early past `max`. */
-function distance(a: string, b: string, max: number): number {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  const d: number[][] = [];
-  for (let i = 0; i <= a.length; i++) d.push([i]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    let rowMin = Infinity;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let v = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2][j - 2] + 1);
-      d[i][j] = v;
-      rowMin = Math.min(rowMin, v);
-    }
-    if (rowMin > max) return max + 1;
-  }
-  return d[a.length][b.length];
-}
-
-/** Whether a typed word means a name's word: exact, a small typo, or the start of it. */
-function wordMatch(typed: string, word: string): number {
-  if (typed === word) return 1;
-  if (typed.length >= 4 && word.startsWith(typed)) return 0.85;
-  if (typed.length < 4 || word.length < 4) return 0;
-  const max = word.length >= 7 ? 2 : 1;
-  return distance(typed, word, max) <= max ? 0.8 : 0;
-}
-
 const has = (toks: string[], ...words: string[]) => words.some((w) => toks.includes(w));
 const hasPhrase = (text: string, ...phrases: string[]) => phrases.some((p) => ` ${text} `.includes(` ${p} `));
 
-// ------------------------------------------------------------------ Places
-
-// Words that don't tell buildings apart.
-const GENERIC = new Set(['the', 'of', 'and', 'for', 'hall', 'building', 'center', 'centre', 'dining', 'j', 'l', 'u', 's', 'ri']);
-// Everyday words that happen to be in a name; alone they don't pick a place.
-const COMMON = new Set([
-  'free',
-  'fine',
-  'arts',
-  'social',
-  'science',
-  'sciences',
-  'advanced',
-  'market',
-  'place',
-  'coffee',
-  'pizza',
-  'hope',
-  'union',
-  'office',
-  'post',
-  'four',
-  'seasons',
-  'field',
-  'house',
-  'ice',
-  'arena',
-  'mart',
-  'plains',
-  'road',
-  'lane',
-  'paid',
-  'customer',
-  'life',
-  'chemical',
-  'forensic',
-  'welcome',
-  'memorial',
-  'kingston',
-  'rhody',
-  'ram',
-  'rams',
-  'statue',
-  'quad',
-  'quadrangle',
-  'health',
-  'services',
-  'fitness',
-  'wellness',
-  'aquatic',
-  'administration',
-  'engineering',
-  'institute',
-  'coastal',
-  'library',
-  'den',
-  'high',
-  'taste',
-  'korea',
-  'gymnasium',
-  'auditorium',
-  'lot',
-  'stadium',
-  'commons',
-  'express',
-  'pharmacy',
-  'bru',
-  '193',
-]);
-
-// Other names people use. (Ids from src/data/locations.ts.)
-const ALIASES: Record<string, string[]> = {
-  quad: ['quad', 'the quad', 'main quad'],
-  'memorial-union': ['mu', 'memorial union', 'student union', 'union', 'the union', 'student center'],
-  emporium: ['emporium', 'the emporium'],
-  'welcome-center': ['welcome center', 'visitor center', 'higgins'],
-  'rhody-statue': ['rhody statue', 'ram statue', 'rhody the ram'],
-  'engineering-quad': ['engineering quad'],
-  'fascitelli-eng': ['engineering building', 'fascitelli engineering', 'fcae'],
-  tyler: ['computer science building', 'cs building'],
-  cbls: ['cbls', 'biotech', 'biotechnology'],
-  beaupre: ['chemistry building', 'chem building', 'beaupre'],
-  avedisian: ['pharmacy building', 'college of pharmacy'],
-  'white-hall': ['nursing building', 'college of nursing'],
-  ballentine: ['business school', 'college of business', 'business building'],
-  'fine-arts': ['fine arts', 'fine arts center', 'fac'],
-  carothers: ['carothers', 'main library', 'library', 'uri library'],
-  'kingston-library': ['kingston free library', 'public library', 'kingston library'],
-  'hope-commons': ['hope commons', 'hope', 'commons'],
-  mainfare: ['mainfare', 'main fare'],
-  'rams-den': ['rams den', 'ram den'],
-  '193-coffee': ['193', '193 coffee', 'coffeehouse'],
-  'dunkin-union': ['dunkin', 'dunkin donuts', 'dunks'],
-  'bru-ri': ['bru', 'bru ri', 'bru coffee'],
-  'kingston-pizza': ['kingston pizza'],
-  'taste-of-korea': ['taste of korea', 'korean food', 'boba'],
-  'high-1': ['high 1', 'high one', 'high1'],
-  'albies-place': ['albies', 'albie'],
-  'health-services': ['health services', 'health center', 'potter building', 'potter', 'clinic', 'health clinic'],
-  'anna-fascitelli': ['gym', 'the gym', 'fitness center', 'rec center', 'anna fascitelli', 'fitness and wellness'],
-  'keaney-gym': ['keaney', 'keaney gym'],
-  tootell: ['pool', 'tootell', 'aquatic center', 'swimming pool'],
-  'boss-arena': ['ice rink', 'rink', 'boss arena', 'hockey rink'],
-  'ryan-center': ['ryan center', 'ryan'],
-  'meade-stadium': ['meade', 'football stadium', 'stadium'],
-  cvs: ['cvs'],
-  'post-office': ['post office', 'usps'],
-  'four-seasons': ['four seasons'],
-  'kingston-mart': ['kingston mart'],
-  'masjid-al-huda': ['masjid', 'mosque', 'al huda'],
-  carlotti: ['carlotti', 'enrollment services'],
-  'green-hall': ['green hall', 'green'],
-};
-
-type PlaceKey = { place: CampusLocation; phrases: string[][]; words: string[] };
-
-const KEYS: PlaceKey[] = PLACES.map((place) => {
-  const words = tokens(place.name).filter((w) => !GENERIC.has(w));
-  const phrases = [words, ...(ALIASES[place.id] ?? []).map(tokens)].filter((p) => p.length);
-  return { place, phrases, words };
-});
-
-// How many places share each name word: a word only one place has picks it out.
-const WORD_PLACES = new Map<string, number>();
-for (const k of KEYS) for (const w of new Set(k.words)) WORD_PLACES.set(w, (WORD_PLACES.get(w) ?? 0) + 1);
-
-export type PlaceMatch = { place: CampusLocation; score: number; full: boolean };
-
-/** Places named in some words, best first. */
-export function findPlaces(text: string): PlaceMatch[] {
-  const typed = tokens(text).filter((t) => !GENERIC.has(t));
-  if (!typed.length) return [];
-  const out: PlaceMatch[] = [];
-  for (const k of KEYS) {
-    let best: PlaceMatch | undefined;
-    for (const phrase of k.phrases) {
-      // Every word of the phrase must be typed (in any order).
-      let sum = 0;
-      let all = true;
-      for (const w of phrase) {
-        const m = Math.max(0, ...typed.map((t) => wordMatch(t, w)));
-        if (!m) all = false;
-        sum += m * w.length;
-      }
-      if (all) {
-        const score = sum + phrase.length * 2;
-        if (!best || score > best.score) best = { place: k.place, score, full: true };
-      }
-    }
-    if (!best) {
-      // One telling word ("carothers", "fascitelli") is enough on its own.
-      for (const w of k.words) {
-        if (COMMON.has(w) || w.length < 4) continue;
-        const m = Math.max(0, ...typed.map((t) => wordMatch(t, w)));
-        if (m) {
-          const unique = WORD_PLACES.get(w) === 1;
-          const score = m * w.length * (unique ? 1 : 0.6);
-          if (!best || score > best.score) best = { place: k.place, score, full: unique };
-        }
-      }
-    }
-    if (best) out.push(best);
-  }
-  return out.sort((a, b) => Number(b.full) - Number(a.full) || b.score - a.score);
-}
-
-/** The one place a message is about, or the close candidates when it's unclear. */
-function pickPlace(text: string): { place?: CampusLocation; options: CampusLocation[] } {
-  const found = findPlaces(text);
-  if (!found.length) return { options: [] };
-  const [top, second] = found;
-  if (top.full && (!second || !second.full || top.score > second.score + 1.5)) return { place: top.place, options: [] };
-  const close = found.filter((f) => f.full === top.full && f.score >= top.score - 1.5).slice(0, 4);
-  if (close.length === 1) return { place: close[0].place, options: [] };
-  return { options: close.map((c) => c.place) };
+/** The place a message is about (the last one named), or the candidates when a name fits several. */
+function pickPlace(u: Understanding): { place?: CampusLocation; options: CampusLocation[]; all: string[] } {
+  const byId = knowledge().placeById;
+  const sure = u.places.filter((ids) => ids.length === 1).map((ids) => ids[0]);
+  if (sure.length) return { place: byId.get(sure[sure.length - 1]), options: [], all: sure };
+  const unsure = u.places[u.places.length - 1];
+  if (unsure) return { options: unsure.map((id) => byId.get(id)!).slice(0, 4), all: [] };
+  return { options: [], all: [] };
 }
 
 // ------------------------------------------------------------------ Facts about a place
@@ -301,7 +84,7 @@ const amenity = (category: Category, buildingId: string) =>
 
 const firstSentences = (s: string, n = 2) => (s.match(/[^.!?]+[.!?]+/g) ?? [s]).slice(0, n).join('').trim();
 
-function placeFact(place: CampusLocation, attr: Attr, now: number): EmilyReply {
+function placeFact(place: CampusLocation, attr: Attr, now: number, frame?: Frame): EmilyReply {
   const d = PLACE_DETAILS[place.id];
   const name = place.name;
   const learn: EmilyAction = { kind: 'open', href: `/place/${place.id}`, label: `About ${shortName(place)}` };
@@ -337,6 +120,17 @@ function placeFact(place: CampusLocation, attr: Attr, now: number): EmilyReply {
       return d?.classrooms ? { text: `${name} classrooms: ${d.classrooms}.`, actions } : missing('classroom details');
     case 'hours': {
       if (place.id === HS.placeId) return health(now, 'hours');
+      // Structured hours answer "is it open (at 10)?" directly.
+      const o = frame && openAt(place.id, frame.moment.day, frame.moment.minute);
+      if (o && frame) {
+        const when = frame.moment.label;
+        return {
+          text: o.open
+            ? `Yes, ${name} is open ${when}${o.until !== undefined ? `, until ${fmtMinute(o.until)}` : ''}.${d?.hours ? ` Hours: ${d.hours}.` : ''}`
+            : `No, ${name} isn’t open ${when}.${d?.hours ? ` Hours: ${d.hours}.` : ''}`,
+          actions,
+        };
+      }
       return d?.hours ? { text: `${name} hours: ${d.hours}.`, actions } : missing('hours');
     }
     case 'phone':
@@ -633,7 +427,7 @@ const TALK: Talk[] = [
   {
     test: (t) => /\b(what can you do|help me|how does this work|what do you do|what can i ask|help)$/.test(t) || t === 'help',
     reply: () => ({
-      text: 'I can give you directions (try “Swan Hall”), find the closest bathroom, printer or parking, answer questions about buildings (“does Swan Hall have an elevator?”), point you to Health Services when you’re sick, and take you to the shuttle, clubs and menus.',
+      text: 'I can give you directions (try “Swan Hall”), find the closest bathroom, printer or parking, answer questions about buildings (“does Swan Hall have an elevator?”), find food (“coffee near Swan Hall”, “pizza open after 11”), check prices and events (“free food this week”), point you to Health Services when you’re sick, and take you to the shuttle, clubs and menus.',
       actions: SUGGEST,
     }),
   },
@@ -753,14 +547,12 @@ export function reply(
   opts: { now: number; memory?: EmilyMemory; n?: number },
 ): { reply: EmilyReply; memory: EmilyMemory } {
   const { now, memory = {}, n = 0 } = opts;
-  const text = norm(message);
-  const toks = text.split(' ').filter(Boolean);
+  const raw = norm(message);
   const done = (r: EmilyReply, m: EmilyMemory = memory) => ({ reply: r, memory: m });
+  if (!raw) return done({ text: 'Ask me anything about campus!', actions: SUGGEST });
 
-  if (!toks.length) return done({ text: 'Ask me anything about campus!', actions: SUGGEST });
-
-  // Safety first.
-  if (hasPhrase(text, ...CRISIS))
+  // Safety first, on the words as typed.
+  if (hasPhrase(raw, ...CRISIS))
     return done({
       text:
         'I’m really glad you told me. Please reach out right now: call or text 988 (Suicide & Crisis Lifeline, 24/7), or call 911 if you’re in danger. ' +
@@ -771,7 +563,7 @@ export function reply(
         { kind: 'link', url: HS.mentalHealth, label: 'URI mental health support' },
       ],
     });
-  if (hasPhrase(text, ...EMERGENCY))
+  if (hasPhrase(raw, ...EMERGENCY))
     return done({
       text: 'This sounds like an emergency. Please call 911 now.',
       actions: [
@@ -780,16 +572,21 @@ export function reply(
       ],
     });
 
+  // 1–2. Fix typos, find names. 3. Read the question's shape.
+  const u = understand(message);
+  const toks = u.words;
+  const text = u.text;
+  const frame = parseFrame(message, toks, now);
+  const { place: named, options, all: placesNamed } = pickPlace(u);
+  let place = named;
+
   // Small talk, when the message is only that.
-  for (const t of TALK) if (t.test(text, toks) && toks.length <= 7 && !findPlaces(text).some((f) => f.full)) return done(t.reply(n));
+  for (const t of TALK) if (t.test(text, toks) && toks.length <= 7 && !placesNamed.length) return done(t.reply(n));
 
   const direction = DIRECTIONS.find((p) => hasPhrase(text, p));
-  // The part naming the place, after "how do I get to".
-  const subject = direction ? ` ${text} `.split(` ${direction} `).slice(1).join(' ').trim() || text : text;
   let attr = attrOf(toks);
   const kind = kindOf(toks);
-  let { place, options } = pickPlace(subject);
-  if (!place && !options.length && subject !== text) ({ place, options } = pickPlace(text));
+  const feature: Feature | undefined = u.features[0];
 
   // Follow-ups: "does it have an elevator?", "what about Tyler?"
   const followUp = /^(and|what about|how about|what of|and what about)\b/.test(text);
@@ -804,9 +601,82 @@ export function reply(
   if (!place || place.id === HS.placeId) {
     if (hasPhrase(text, ...MIND) && (feeling || has(toks, 'counseling', 'counselor', 'therapy', 'therapist', 'mental')))
       return done(health(now, 'mind'));
-    if (symptom && !(kind && kind !== 'dining' && !feeling)) return done(health(now, 'symptom'), { placeId: HS.placeId });
+    // A question about how Health Services works ("how do I book an appointment?",
+    // "what vaccines do they give?") is answered from its page; feeling unwell gets the visit advice.
+    if ((symptom || place?.id === HS.placeId) && !feeling && toks.length >= 3 && attr !== 'hours' && attr !== 'phone') {
+      const answer = searchReply(toks, 'health');
+      if (answer)
+        return done({ ...answer, actions: [...(answer.actions ?? []), { kind: 'call', phone: HS.phone, label: `Call ${HS.phone}` }] });
+    }
+    if (symptom && !u.foods.length && !(kind && kind !== 'dining' && !feeling))
+      return done(health(now, 'symptom'), { placeId: HS.placeId });
     if (place?.id === HS.placeId && attr === 'hours') return done(health(now, 'hours'), { placeId: HS.placeId, attr });
   }
+
+  // Two places: "how far is Hope Commons from Swan Hall", "from the union to Tyler".
+  if (placesNamed.length >= 2 && (hasPhrase(text, 'how far', 'distance', 'how long', 'far', 'from') || direction)) {
+    const byId = knowledge().placeById;
+    const fromFirst = hasPhrase(text, 'from') && toks.indexOf('from') < toks.indexOf('to') && toks.includes('to');
+    const [a, b] = fromFirst || !hasPhrase(text, 'from') ? [placesNamed[0], placesNamed[1]] : [placesNamed[1], placesNamed[0]];
+    const A = byId.get(a)!;
+    const B = byId.get(b)!;
+    const r = walk(A, B);
+    const route: EmilyAction = { kind: 'route', placeId: B.id, fromId: A.id, label: 'Show the route' };
+    const asked = hasPhrase(text, 'how far', 'distance', 'how long', 'far');
+    if (r && asked)
+      return done(
+        {
+          text: `${B.name} is about ${/^(8|11|18)\b/.test(String(r.minutes)) ? 'an' : 'a'} ${r.minutes} min walk (${formatMiles(r.meters)}) from ${A.name}.`,
+          actions: [route],
+        },
+        { placeId: B.id },
+      );
+    return done({ text: `Here’s the way from ${A.name} to ${B.name}.`, go: route, actions: [route] }, { placeId: B.id });
+  }
+
+  // 4a. Events: "what's happening in the union this week", "free food today".
+  const club = u.clubs[0];
+  if (frame.events || frame.freeFood || (club && has(toks, 'meet', 'meets', 'meeting', 'next', 'when')))
+    if (frame.events || frame.freeFood || club)
+      return done(
+        eventsReply({
+          place: place?.id,
+          club: frame.events || frame.freeFood || has(toks, 'next', 'when', 'meet', 'meets', 'meeting') ? club : undefined,
+          freeFood: frame.freeFood,
+          frame,
+        }),
+      );
+
+  // 4b. Prices: "how much is a cheeseburger at Albie's", "cheapest pizza".
+  if (frame.price) {
+    const r = priceReply(toks, { place: place?.id, foods: u.foods, frame });
+    if (r) return done(r, place ? { placeId: place.id } : memory);
+  }
+
+  // 4c. Places by what they serve or have, near or in somewhere, open at a time:
+  // "coffee near Swan Hall", "pizza open after 11", "elevators near the quad".
+  const wants = u.foods.length || (kind && kind !== 'library') || feature;
+  const anchored = place && (frame.near || (frame.inside && (u.foods.length || kind === 'dining')));
+  if (wants && (anchored || u.foods.length || frame.open || (frame.timed && (u.foods.length || kind === 'dining')))) {
+    if (!(place && attr && !frame.near && !u.foods.length && !frame.open)) {
+      const what = u.foods.length
+        ? list(u.foods.map((f) => FOODS[f].name.toLowerCase()))
+        : feature
+          ? FEATURE_PLURAL[feature]
+          : kind
+            ? (KIND_PLURAL[kind] ?? CATEGORY_META[kind].label.toLowerCase())
+            : 'places';
+      const inside = place && frame.inside && !frame.near ? place.id : undefined;
+      const anchor = place && !inside ? place.id : undefined;
+      return done(findReply({ foods: u.foods, kind, feature, anchor, inside, frame }, what), place ? { placeId: place.id } : memory);
+    }
+  }
+  // "What's open now?", "anything open late?"
+  if (frame.open && !place && !options.length) return done(findReply({ foods: [], frame }, 'places'));
+
+  // A club by name (or a place that's also a club, asked about as one).
+  if (club && (!place || has(toks, 'club', 'clubs', 'who', 'join', 'runs', 'run', 'member', 'members', 'organization')))
+    return done(clubReply(club, frame));
 
   // A menu question about a restaurant, or "menus".
   if (attr === 'menu' && has(toks, 'menu', 'menus') && !place && !options.length)
@@ -815,8 +685,8 @@ export function reply(
       actions: Object.values(MENUS).map((m) => ({ kind: 'open' as const, href: `/menu/${m.placeId}`, label: m.name })),
     });
 
-  // A question about a place: "does Swan Hall have a bathroom?"
-  if (place && attr) return done(placeFact(place, attr, now), { placeId: place.id, attr });
+  // A question about a place: "does Swan Hall have a bathroom?", "is High 1 open?"
+  if (place && attr) return done(placeFact(place, attr, now, frame), { placeId: place.id, attr });
 
   // Directions to a place, or just its name: take them there.
   if (place) {
@@ -846,35 +716,58 @@ export function reply(
   // A page: shuttle, clubs, ...
   for (const p of PAGES) {
     if (p.words.some((w) => toks.includes(w)) || (p.phrases && hasPhrase(text, ...p.phrases))) {
+      // A specific question about the shuttle may be answered by the site's text.
+      const specific = toks.length >= 3 && searchReply(toks);
+      if (specific) return done(specific);
       const go = toks.length <= 3 || OPEN_WORDS.some((w) => toks.includes(w));
       return done(go && p.reply.actions?.length ? { ...p.reply, go: p.reply.actions[0] } : p.reply);
     }
   }
+
+  // 4d. Anything else the site's text answers: ranked search over every passage.
+  const found = searchReply(toks);
+  if (found) return done(found);
   if (has(toks, 'health', 'hospital', 'medical', 'clinic', 'pharmacy')) return done(health(now, 'hours'));
 
   // Small talk inside a longer message.
   for (const t of TALK) if (t.test(text, toks)) return done(t.reply(n));
 
-  // Close guesses from the names, for a typo too far off.
-  const guesses = PLACES.map((p) => ({
-    p,
-    d: Math.min(
-      Infinity,
-      ...tokens(p.name)
-        .filter((w) => w.length >= 4)
-        .map((w) => Math.min(...toks.map((t) => (t.length >= 3 ? distance(t, w, 3) : 9)))),
-    ),
-  }))
-    .filter((g) => g.d <= 3)
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 3);
+  // Close guesses, for a typo too far off to fix on its own.
+  const k = knowledge();
+  const guessIds = new Set<string>();
+  for (const w of toks.filter((t) => t.length >= 4 && !k.vocab.has(t)))
+    for (const c of k.typos.near(w, 3)) {
+      for (const m of k.matcher.match([c.word])) for (const v of m.values) if (v.kind === 'place') guessIds.add(v.id);
+      if (guessIds.size >= 3) break;
+    }
+  const guesses = [...guessIds].slice(0, 3).map((g) => k.placeById.get(g)!);
   return done({
     text: guesses.length
       ? 'I’m not sure I got that. Did you mean one of these?'
-      : 'Hmm, I don’t know that one yet. I’m best at campus places: directions, bathrooms, building facts, health help, the shuttle and events.',
-    actions: guesses.length ? guesses.map((g) => ({ kind: 'ask' as const, text: g.p.name, label: g.p.name })) : SUGGEST,
+      : 'Hmm, I don’t know that one yet. I’m best at campus places: directions, bathrooms, building facts, food, events, health help and the shuttle.',
+    actions: guesses.length ? guesses.map((g) => ({ kind: 'ask' as const, text: g.name, label: g.name })) : SUGGEST,
   });
 }
+
+// Walking routes already worked out (A* on the campus graph is the slowest step).
+const ROUTES = new Map<string, ReturnType<typeof findRoute>>();
+function walk(a: CampusLocation, b: CampusLocation) {
+  const key = `${a.id}>${b.id}`;
+  if (!ROUTES.has(key)) {
+    if (ROUTES.size > 200) ROUTES.delete(ROUTES.keys().next().value!);
+    ROUTES.set(key, findRoute(a, b, 'walk'));
+  }
+  return ROUTES.get(key)!;
+}
+
+const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+const FEATURE_PLURAL: Record<Feature, string> = { bathroom: 'bathrooms', elevator: 'buildings with elevators', printer: 'printers' };
+const KIND_PLURAL: Partial<Record<Category, string>> = {
+  restroom: 'bathrooms',
+  printing: 'printers',
+  parking: 'parking lots',
+  dining: 'places to eat',
+};
 
 /** The first thing Emily says. */
 export const GREETING: EmilyReply = {

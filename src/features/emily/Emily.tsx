@@ -19,13 +19,15 @@ import {
 import { router } from 'expo-router';
 import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@/components/Icon';
-import { LOCATIONS, type Category } from '@/data/locations';
+import { LOCATION_BY_ID, LOCATIONS, type CampusLocation, type Category } from '@/data/locations';
 import { offCampusDistance } from '@/lib/campus';
 import { currentPosition, encodeEndpoint, fromLocation } from '@/lib/endpoints';
-import type { LatLng } from '@/lib/geo';
+import { haversineMeters, type LatLng } from '@/lib/geo';
 import { findNearestByRoute } from '@/lib/nearestByRoute';
+import { findRoute } from '@/lib/routing/router';
 import { breakpoints, colors, radius, shadow } from '@/theme';
 import { GREETING, reply, type EmilyAction, type EmilyMemory, type EmilyReply } from './brain';
+import { knowledge } from './knowledge';
 
 const AVATAR = require('../../../assets/emily/emily.webp');
 
@@ -51,9 +53,21 @@ async function where(): Promise<LatLng | null> {
 }
 
 /** Opens the map with walking directions, from the person's position when they're on campus. */
-function openRoute(to: string, from: LatLng | null) {
-  const start = from && offCampusDistance(currentPosition(from)) === undefined ? encodeEndpoint(currentPosition(from)) : undefined;
+function openRoute(to: string, from: LatLng | null, fromId?: string) {
+  const start =
+    fromId ?? (from && offCampusDistance(currentPosition(from)) === undefined ? encodeEndpoint(currentPosition(from)) : undefined);
   router.push({ pathname: '/map', params: { ...(start && { from: start }), to, mode: 'walk' } });
+}
+
+/** The closest place by walking time: of a category (k-d tree, then A* on 4), or of a short list (A* on the 4 nearest). */
+function closest(here: LatLng, a: { category?: Category; ids?: string[] }): CampusLocation | undefined {
+  if (!a.ids) return findNearestByRoute(here, { category: a.category as Category, k: 1 })[0]?.location;
+  const near = a.ids
+    .map((id) => LOCATION_BY_ID[id])
+    .filter(Boolean)
+    .sort((x, y) => haversineMeters(here, x) - haversineMeters(here, y))
+    .slice(0, 4);
+  return near.map((l) => ({ l, s: findRoute(here, l, 'walk')?.seconds ?? Infinity })).sort((x, y) => x.s - y.s)[0]?.l;
 }
 
 let nextId = 1;
@@ -78,6 +92,11 @@ export default function Emily() {
   const run = async (a: EmilyAction) => {
     switch (a.kind) {
       case 'route': {
+        if (a.fromId) {
+          setOpen(false);
+          openRoute(a.placeId, null, a.fromId);
+          return;
+        }
         setBusy('Finding where you are…');
         const here = await where();
         setBusy(null);
@@ -90,9 +109,9 @@ export default function Emily() {
         const here = await where();
         setBusy(null);
         const onCampus = here && offCampusDistance(currentPosition(here)) === undefined;
-        const best = onCampus ? findNearestByRoute(here, { category: a.category as Category, k: 1 })[0] : undefined;
+        const best = onCampus ? closest(here, a) : undefined;
         if (!best) {
-          const some = LOCATIONS.filter((l) => l.category === a.category).slice(0, 5);
+          const some = (a.ids ? a.ids.map((id) => LOCATION_BY_ID[id]) : LOCATIONS.filter((l) => l.category === a.category)).slice(0, 5);
           say({
             text: here
               ? 'You look like you’re off campus, so I can’t tell which is closest. Here are some on campus:'
@@ -101,7 +120,7 @@ export default function Emily() {
           });
           return;
         }
-        const loc = best.location;
+        const loc = best;
         setOpen(false);
         router.push({
           pathname: '/map',
@@ -147,6 +166,11 @@ export default function Emily() {
     memory.current = {};
     setMessages([{ id: nextId++, from: 'emily', reply: GREETING }]);
   };
+
+  // Build Emily's indexes as soon as the chat opens, not on the first question.
+  useEffect(() => {
+    if (open) setTimeout(knowledge, 0);
+  }, [open]);
 
   // Newest message in view.
   useEffect(() => {
