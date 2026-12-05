@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#0E3A73"/>
+      <stop offset="1" stop-color="#041E42"/>
+    </radialGradient>
+    <radialGradient id="face" cx="50%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#FFF8EE"/>
+      <stop offset="1" stop-color="#EFDDC4"/>
+    </radialGradient>
+    <linearGradient id="horn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2C35B"/>
+      <stop offset="1" stop-color="#C69214"/>
+    </linearGradient>
+    <g id="hornL">
+      <path d="M47 50 C40 36 22 36 17 50 C12 64 24 78 36 72 C46 67 42 54 33 56 C27 58 28 66 33 66"
+            fill="none" stroke="url(#horn)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M47 50 C40 36 22 36 17 50 C12 64 24 78 36 72 C46 67 42 54 33 56 C27 58 28 66 33 66"
+            fill="none" stroke="#FBE3A6" stroke-width="2.4" stroke-linecap="round" opacity=".7" transform="translate(-1.5 -2)"/>
+    </g>
+    <g id="earL">
+      <ellipse cx="34" cy="80" rx="11" ry="6" transform="rotate(28 34 80)" fill="#EBD5B8"/>
+      <ellipse cx="35" cy="80" rx="6.5" ry="3" transform="rotate(28 35 80)" fill="#F3B9B0"/>
+    </g>
+  </defs>
+  <circle cx="64" cy="64" r="64" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="60" fill="none" stroke="#68ABE8" stroke-width="3" opacity=".9"/>
+  <use href="#earL"/>
+  <use href="#earL" transform="translate(128 0) scale(-1 1)"/>
+  <use href="#hornL"/>
+  <use href="#hornL" transform="translate(128 0) scale(-1 1)"/>
+  <!-- face -->
+  <path d="M64 50 C84 50 90 66 89 80 C88 96 78 106 64 106 C50 106 40 96 39 80 C38 66 44 50 64 50 Z" fill="url(#face)"/>
+  <!-- wool tuft -->
+  <g fill="#FFFFFF" stroke="#DCE8F5" stroke-width="1.2">
+    <circle cx="49" cy="55" r="8.5"/>
+    <circle cx="79" cy="55" r="8.5"/>
+    <circle cx="56" cy="47" r="9.5"/>
+    <circle cx="72" cy="47" r="9.5"/>
+    <circle cx="64" cy="43" r="10"/>
+    <circle cx="64" cy="55" r="9"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="57" cy="54" r="7"/><circle cx="71" cy="54" r="7"/><circle cx="64" cy="49" r="7"/>
+  </g>
+  <!-- eyes -->
+  <ellipse cx="53.5" cy="74" rx="5" ry="6" fill="#041E42"/>
+  <ellipse cx="74.5" cy="74" rx="5" ry="6" fill="#041E42"/>
+  <circle cx="55.3" cy="71.6" r="2" fill="#FFFFFF"/>
+  <circle cx="76.3" cy="71.6" r="2" fill="#FFFFFF"/>
+  <circle cx="52.3" cy="76.4" r=".9" fill="#FFFFFF" opacity=".8"/>
+  <circle cx="73.3" cy="76.4" r=".9" fill="#FFFFFF" opacity=".8"/>
+  <!-- cheeks -->
+  <ellipse cx="46" cy="85" rx="5.5" ry="3.4" fill="#F49C96" opacity=".55"/>
+  <ellipse cx="82" cy="85" rx="5.5" ry="3.4" fill="#F49C96" opacity=".55"/>
+  <!-- muzzle -->
+  <ellipse cx="64" cy="92" rx="13" ry="10" fill="#FBF1E4"/>
+  <path d="M59.5 87.5 Q64 85.5 68.5 87.5 Q68 91 64 92 Q60 91 59.5 87.5 Z" fill="#7A5444"/>
+  <path d="M64 92 L64 95 M58.5 96 Q61.5 99 64 95 Q66.5 99 69.5 96" fill="none" stroke="#7A5444" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,13 +1,23 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { MaterialCommunityIcons } from '@/components/Icon';
 import { loadSpatialEngine } from '@/lib/spatial/engine';
+import { FEATURES } from '@/features/flags';
 
 // Start loading the C++ k-d tree (WebAssembly) right away; searches use it once it's ready.
 loadSpatialEngine();
+
+// Emily, the experimental chat helper, loads on its own after the page, so it
+// never slows the first paint. Off in src/features/flags.ts: never loaded.
+const Emily = FEATURES.emily ? lazy(() => import('@/features/emily/Emily')) : null;
+const emily = Emily && (
+  <Suspense fallback={null}>
+    <Emily />
+  </Suspense>
+);
 
 // The browser tab's title for each page. (The screens' `title` options below
 // don't reach document.title with the header hidden, so every tab read just
@@ -39,7 +49,13 @@ export default function RootLayout() {
   // Home -> Shuttle -> Home -> Shuttle there were two of each, both shuttle
   // pages polling TransLoc and running GPS. The browser's own history handles
   // Back. The native app keeps the stack, for its swipe-back gesture.
-  if (Platform.OS === 'web') return <Slot />;
+  if (Platform.OS === 'web')
+    return (
+      <>
+        <Slot />
+        {emily}
+      </>
+    );
 
   return (
     <>
@@ -54,6 +70,7 @@ export default function RootLayout() {
         <Stack.Screen name="health" options={{ title: 'Health Services · RhodyFind' }} />
         <Stack.Screen name="shuttle" options={{ title: 'URI Shuttle · RhodyFind' }} />
       </Stack>
+      {emily}
     </>
   );
 }
