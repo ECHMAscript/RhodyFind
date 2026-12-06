@@ -86,6 +86,97 @@ const PlaceMarker = memo(function PlaceMarker({
 
 const toTuple = (p: LatLng): L.LatLngTuple => [p.lat, p.lng];
 
+type Box = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Which places' names fit on screen without covering one another, at the
+ * current zoom: each label in turn is kept if its box (and its pin) is clear
+ * of those already kept. The rest show their name on hover; zooming in makes
+ * room for more. O(n²) over the shown places, redone after each zoom or pan.
+ */
+function useLabelsThatFit(places: CampusLocation[], enabled: boolean): Set<string> | undefined {
+  const map = useMap();
+  const [fit, setFit] = useState<Set<string>>();
+  useEffect(() => {
+    if (!enabled) return;
+    let frame = 0;
+    const measure = () => {
+      const kept: Box[] = [];
+      const ids = new Set<string>();
+      // Pins first, so no label covers another place's pin.
+      for (const p of places) {
+        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+        kept.push({ x: pt.x - 15, y: pt.y - 15, w: 30, h: 30 });
+      }
+      places.forEach((p, i) => {
+        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+        const w = p.name.length * 6.6 + 16;
+        const h = 24;
+        const side = p.labelSide ?? 'top';
+        const box =
+          side === 'bottom'
+            ? { x: pt.x - w / 2, y: pt.y + 14, w, h }
+            : side === 'left'
+              ? { x: pt.x - 14 - w, y: pt.y - h / 2, w, h }
+              : side === 'right'
+                ? { x: pt.x + 14, y: pt.y - h / 2, w, h }
+                : { x: pt.x - w / 2, y: pt.y - 14 - h, w, h };
+        // Clear of every pin but its own, and of every label kept so far.
+        if (kept.some((b, j) => j !== i && overlaps(box, b))) return;
+        kept.push(box);
+        ids.add(p.id);
+      });
+      setFit(ids);
+    };
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    later();
+    map.on('zoomend moveend resize', later);
+    return () => {
+      cancelAnimationFrame(frame);
+      map.off('zoomend moveend resize', later);
+    };
+  }, [map, places, enabled]);
+  return enabled ? fit : undefined;
+}
+
+/** The places' pins, with the names that fit shown when every name is wanted. */
+function PlacePins({
+  places,
+  onPress,
+  labelPlaces,
+  showParking,
+  hasRoute,
+  fromId,
+  toId,
+}: {
+  places: CampusLocation[];
+  onPress?: (place: CampusLocation) => void;
+  labelPlaces: boolean;
+  showParking: boolean;
+  hasRoute: boolean;
+  fromId?: string;
+  toId?: string;
+}) {
+  const fit = useLabelsThatFit(places, labelPlaces);
+  return (
+    <>
+      {places.map((p) => (
+        <PlaceMarker
+          key={p.id}
+          place={p}
+          onPress={onPress}
+          dimmed={showParking ? p.category !== 'parking' : hasRoute && p.id !== fromId && p.id !== toId}
+          labeled={labelPlaces ? !!fit?.has(p.id) : showParking && p.category === 'parking'}
+        />
+      ))}
+    </>
+  );
+}
+
 /**
  * One parking lot's outline, filled in the color of who can park there. The
  * lots RhodyFind lists are drawn bolder and open their page when tapped.
@@ -319,6 +410,7 @@ export const CampusMap = memo(function CampusMap({
   bottomInset = 0,
   trimRouteToUser = false,
   showParking = false,
+  labelPlaces = false,
   compass,
   revealMode,
   snapTo,
@@ -364,15 +456,15 @@ export const CampusMap = memo(function CampusMap({
 
       {showParking && PARKING_AREAS.map((a) => <ParkingShape key={a.id} area={a} onPress={onPlacePress} />)}
 
-      {places.map((p) => (
-        <PlaceMarker
-          key={p.id}
-          place={p}
-          onPress={onPlacePress}
-          dimmed={showParking ? p.category !== 'parking' : hasRoute && p.id !== from?.id && p.id !== to?.id}
-          labeled={showParking && p.category === 'parking'}
-        />
-      ))}
+      <PlacePins
+        places={places}
+        onPress={onPlacePress}
+        labelPlaces={labelPlaces}
+        showParking={showParking}
+        hasRoute={hasRoute}
+        fromId={from?.id}
+        toId={to?.id}
+      />
 
       {path && (
         <RouteLine

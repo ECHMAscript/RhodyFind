@@ -41,6 +41,8 @@ export type CampusMapProps = {
   snapTo?: LatLng[];
   /** Outline and color every parking lot around campus, with the listed lots' names shown. */
   showParking?: boolean;
+  /** Show every place's name (a filtered kind, like the dorms), not just the major ones'. */
+  labelPlaces?: boolean;
   /** Navigating on the route: cut the drawn route at the moving dot, every frame (web). */
   trimRouteToUser?: boolean;
 };

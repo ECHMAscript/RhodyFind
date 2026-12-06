@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import type { MaterialCommunityIcons } from '@/components/Icon';
+import { CAMPUS_BUILDINGS } from './campusBuildings';
 
 export type Category =
   | 'landmark'
@@ -12,7 +13,9 @@ export type Category =
   | 'restroom'
   | 'printing'
   | 'worship'
-  | 'health';
+  | 'health'
+  | 'residence'
+  | 'office';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -45,6 +48,8 @@ export const CATEGORY_META: Record<Category, { label: string; icon: IconName }> 
   printing: { label: 'Printing', icon: 'printer' },
   worship: { label: 'Places of worship', icon: 'hands-pray' },
   health: { label: 'Health', icon: 'hospital-box' },
+  residence: { label: 'Residence halls', icon: 'bed' },
+  office: { label: 'Offices & student life', icon: 'office-building' },
 };
 
 /** The "See what's closest to you" tiles on the home page, in order. */
@@ -75,7 +80,7 @@ const BUILDINGS: CampusLocation[] = [
   { id: 'engineering-quad', name: 'Engineering Quadrangle', category: 'landmark', subtitle: 'Quad', lat: 41.48756, lng: -71.52628 },
 
   // Academic
-  { id: 'green-hall', name: 'Green Hall', category: 'academic', subtitle: 'Administration', lat: 41.48473, lng: -71.52738 },
+  { id: 'green-hall', name: 'Green Hall', category: 'office', subtitle: 'Administration', lat: 41.48473, lng: -71.52738 },
   { id: 'ballentine', name: 'Ballentine Hall', category: 'academic', subtitle: 'College of Business', lat: 41.48742, lng: -71.52779 },
   { id: 'chafee', name: 'Chafee Social Science Center', category: 'academic', subtitle: 'Social sciences', lat: 41.48924, lng: -71.52861 },
   { id: 'tyler', name: 'Tyler Hall', category: 'academic', subtitle: 'Computer Science & Statistics', lat: 41.48901, lng: -71.52691 },
@@ -89,7 +94,7 @@ const BUILDINGS: CampusLocation[] = [
   { id: 'lippitt', name: 'Lippitt Hall', category: 'academic', subtitle: 'Classrooms', lat: 41.48732, lng: -71.52722 },
   { id: 'quinn', name: 'Quinn Hall', category: 'academic', subtitle: 'Classrooms', lat: 41.48527, lng: -71.52851 },
   { id: 'edwards', name: 'Edwards Auditorium', category: 'academic', subtitle: 'Auditorium', lat: 41.48516, lng: -71.5263 },
-  { id: 'carlotti', name: 'Carlotti Administration Building', category: 'academic', subtitle: 'Enrollment services', lat: 41.48609, lng: -71.52858 },
+  { id: 'carlotti', name: 'Carlotti Administration Building', category: 'office', subtitle: 'Enrollment services', lat: 41.48609, lng: -71.52858 },
   { id: 'coastal-institute', name: 'Coastal Institute Kingston', category: 'academic', subtitle: 'Environmental sciences', lat: 41.48996, lng: -71.52653 },
   { id: 'swan-hall', name: 'Swan Hall', category: 'academic', subtitle: 'Humanities classrooms · 60 Upper College Rd', lat: 41.48457, lng: -71.5263 },
   // East Hall: 2 Lippitt Road on the Quad, home of the Physics Department (OpenStreetMap, URI facilities list).
@@ -149,6 +154,9 @@ const BUILDINGS: CampusLocation[] = [
   { id: 'mackal', name: 'Mackal Field House', category: 'recreation', subtitle: 'Indoor track', lat: 41.48518, lng: -71.53594 },
   { id: 'tootell', name: 'Tootell Aquatic Center', category: 'recreation', subtitle: 'Pool', lat: 41.48684, lng: -71.53593 },
   { id: 'boss-arena', name: 'Boss Ice Arena', category: 'recreation', subtitle: 'Ice rink', lat: 41.48388, lng: -71.53802 },
+
+  // Classroom buildings, residence halls, offices and student life (src/data/campusBuildings.ts).
+  ...CAMPUS_BUILDINGS,
 ];
 
 // Restrooms, from URI's list of gender-inclusive restrooms (as of 2021):

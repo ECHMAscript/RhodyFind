@@ -173,6 +173,16 @@ const check = (ok: boolean, msg: string) => {
   check((typos.go as { placeId?: string })?.placeId === 'carothers', 'three typos fixed by the typo index');
   check(/Open right now:|open right now:/.test(hard('whats open now').text), 'what’s open now');
 
+  // The wider campus: classroom buildings, dorms, offices.
+  check((hard('bliss hall').go as { placeId?: string })?.placeId === 'bliss-hall', 'Bliss Hall (a classroom building) is a place');
+  const dorm = hard('closest dorm');
+  check(
+    dorm.go?.kind === 'nearest' && (dorm.go as { category?: string }).category === 'residence',
+    '"closest dorm" finds the nearest residence hall, not Dorr Hall',
+  );
+  check(/^Dorms near Hope Commons:\n• Peck Hall/.test(hard('dorms near hope commons').text), 'dorms near a dining hall');
+  check(hard('butterfield').actions?.length === 2 && !hard('butterfield').go, '"butterfield" asks: the dining hall or the dorm');
+
   // Each data structure does less work than the naive way, and every answer is fast.
   const { runEmilyBench }: typeof import('../src/features/emily/bench') = await import('../src/features/emily/bench');
   const bench = runEmilyBench();

@@ -334,6 +334,7 @@ const KIND_WORDS: [Category, string[]][] = [
   ['printing', ['printer', 'printers', 'print', 'printing']],
   ['parking', ['parking', 'park', 'lot', 'lots']],
   ['library', ['library', 'libraries', 'study']],
+  ['residence', ['dorm', 'dorms', 'dormitory', 'dormitories', 'residence', 'residences']],
   [
     'dining',
     ['food', 'eat', 'eating', 'hungry', 'lunch', 'dinner', 'breakfast', 'restaurant', 'restaurants', 'snack', 'meal', 'starving', 'dining'],
@@ -362,8 +363,9 @@ function kindReply(kind: Category, go: boolean): EmilyReply {
 }
 
 const singular = (kind: Category) =>
-  ({ restroom: 'bathroom', printing: 'printer', parking: 'parking lot', library: 'library', dining: 'place to eat' })[kind as string] ??
-  CATEGORY_META[kind].label.toLowerCase();
+  ({ restroom: 'bathroom', printing: 'printer', parking: 'parking lot', library: 'library', dining: 'place to eat', residence: 'dorm' })[
+    kind as string
+  ] ?? CATEGORY_META[kind].label.toLowerCase();
 
 // ------------------------------------------------------------------ Small talk
 
@@ -767,6 +769,7 @@ const KIND_PLURAL: Partial<Record<Category, string>> = {
   printing: 'printers',
   parking: 'parking lots',
   dining: 'places to eat',
+  residence: 'dorms',
 };
 
 /** The first thing Emily says. */

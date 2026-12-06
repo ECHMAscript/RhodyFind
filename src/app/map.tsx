@@ -9,7 +9,8 @@ import { LocationField } from '@/components/LocationField';
 import { NavigationPanel } from '@/components/NavigationPanel';
 import { TravelModes } from '@/components/TravelModes';
 import { CampusMap } from '@/components/map/CampusMap';
-import { LOCATION_BY_ID, PLACES, type CampusLocation } from '@/data/locations';
+import { LOCATION_BY_ID, type CampusLocation } from '@/data/locations';
+import { LAYER_BY_ID, MAP_LAYERS, layerPlaces, type MapLayer } from '@/data/mapLayers';
 import { menuFor } from '@/data/menus';
 import { PARKING_BOUNDS, PARKING_KIND_META, type ParkingKind } from '@/data/parking';
 import { PLACE_DETAILS } from '@/data/placeDetails';
@@ -339,8 +340,18 @@ export default function MapScreen() {
   const onUserPan = useCallback(() => setCameraFree(true), []);
 
   // "Show parking": every lot around campus outlined and colored by who can park there.
-  const [showParking, setShowParking] = useState(false);
-  const mapFit = showParking && !follow ? PARKING_BOUNDS : fitTo;
+  // Which places the map shows: a few highlights by default, or one kind
+  // (classes, dorms, offices & clubs, other places, parking) from the filter.
+  const [layer, setLayer] = useState<MapLayer>('highlights');
+  const [layerMenu, setLayerMenu] = useState(false);
+  const showParking = layer === 'parking';
+  const shownPlaces = layerPlaces(layer);
+  // Choosing a kind frames its places (parking: every lot's outline).
+  const layerFit = useMemo(
+    () => (layer === 'parking' ? PARKING_BOUNDS : layer === 'highlights' || layer === 'all' ? undefined : layerPlaces(layer)),
+    [layer],
+  );
+  const mapFit = layerFit && !follow ? layerFit : fitTo;
 
   const useMyLocation = async () => {
     const coords = await locate();
@@ -563,7 +574,7 @@ export default function MapScreen() {
 
   const map = (
     <CampusMap
-      places={PLACES}
+      places={shownPlaces}
       from={from}
       to={to}
       onPlacePress={onPlacePress}
@@ -577,25 +588,69 @@ export default function MapScreen() {
       fitTo={mapFit}
       onUserPan={onUserPan}
       showParking={showParking}
+      labelPlaces={layer !== 'highlights' && layer !== 'all'}
       revealMode={navigating ? undefined : mode}
       // Phone, sheet down: the sheet covers the bottom. Phone, planning: the
       // panel's rounded top overlaps the map by PANEL_OVERLAP.
       bottomInset={sheet ? peekHeight : mobile ? PANEL_OVERLAP : 0}
     />
   );
+  const current = LAYER_BY_ID[layer];
   const parkingToggle = (
     <View style={styles.parkingBox} pointerEvents="box-none">
       <Pressable
-        style={({ hovered }: any) => [styles.parkingButton, showParking && styles.parkingButtonOn, hovered && !showParking && { backgroundColor: colors.keaneyTint }]}
-        onPress={() => setShowParking((s) => !s)}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: showParking }}
-        accessibilityLabel="Highlight parking lots"
+        style={({ hovered }: any) => [styles.parkingButton, layerMenu && styles.parkingButtonOn, hovered && !layerMenu && { backgroundColor: colors.keaneyTint }]}
+        onPress={() => setLayerMenu((o) => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: layerMenu }}
+        accessibilityLabel={`Choose which places the map shows. Showing: ${current.label}`}
       >
-        <MaterialCommunityIcons name="parking" size={18} color={showParking ? colors.white : colors.navy} />
-        <Text style={[styles.parkingButtonText, showParking && { color: colors.white }]}>{showParking ? 'Hide parking' : 'Show parking'}</Text>
+        <MaterialCommunityIcons name={current.icon} size={18} color={layerMenu ? colors.white : colors.navy} />
+        <Text style={[styles.parkingButtonText, layerMenu && { color: colors.white }]} numberOfLines={1}>
+          {current.label}
+        </Text>
+        <MaterialCommunityIcons name={layerMenu ? 'chevron-up' : 'chevron-down'} size={18} color={layerMenu ? colors.white : colors.navy} />
       </Pressable>
-      {showParking && (
+      {layerMenu && (
+        <View style={[styles.layerMenu, mobile && styles.layerMenuCompact]} accessibilityRole="radiogroup">
+          {MAP_LAYERS.map((l) => {
+            const on = l.id === layer;
+            return (
+              <Pressable
+                key={l.id}
+                onPress={() => {
+                  setLayer(l.id);
+                  setLayerMenu(false);
+                }}
+                style={({ hovered }: any) => [
+                  styles.layerItem,
+                  mobile && styles.layerItemCompact,
+                  on && styles.layerItemOn,
+                  hovered && !on && { backgroundColor: colors.keaneyTint },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+              >
+                <View style={[styles.layerIcon, on && styles.layerIconOn]}>
+                  <MaterialCommunityIcons name={l.icon} size={16} color={on ? colors.white : colors.navy} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.layerLabel}>
+                    {l.label} <Text style={styles.layerCount}>{layerPlaces(l.id).length}</Text>
+                  </Text>
+                  {!mobile && (
+                    <Text style={styles.layerHint} numberOfLines={1}>
+                      {l.hint}
+                    </Text>
+                  )}
+                </View>
+                {on && !mobile && <MaterialCommunityIcons name="check" size={18} color={colors.navy} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {showParking && !layerMenu && (
         <View style={[styles.legend, mobile && styles.legendCompact]}>
           {(Object.keys(PARKING_KIND_META) as ParkingKind[]).map((k) => (
             <View key={k} style={[styles.legendRow, mobile && styles.legendRowCompact]}>
@@ -704,7 +759,18 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   recenterText: { color: colors.white, fontWeight: '700', fontSize: 14 },
-  parkingBox: { position: 'absolute', top: 12, right: 12, zIndex: 1000, alignItems: 'flex-end', gap: 8, maxWidth: 230 },
+  parkingBox: { position: 'absolute', top: 12, right: 12, zIndex: 1000, alignItems: 'flex-end', gap: 8, maxWidth: 270 },
+  layerMenu: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 6, width: 270, ...shadow.card },
+  layerItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, paddingVertical: 7, borderRadius: radius.md },
+  layerItemOn: { backgroundColor: colors.keaneyTint },
+  // Phones: the map is short, so the choices sit two to a row without their hints.
+  layerMenuCompact: { width: 300, flexDirection: 'row', flexWrap: 'wrap', padding: 4 },
+  layerItemCompact: { width: '50%', gap: 6, paddingHorizontal: 6, paddingVertical: 5 },
+  layerIcon: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
+  layerIconOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  layerLabel: { fontSize: 14, fontWeight: '800', color: colors.navy },
+  layerCount: { fontSize: 12, fontWeight: '700', color: colors.textMuted },
+  layerHint: { fontSize: 12, color: colors.textMuted },
   parkingButton: {
     flexDirection: 'row',
     alignItems: 'center',

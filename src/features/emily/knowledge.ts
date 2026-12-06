@@ -127,6 +127,8 @@ const ALIASES: Record<string, string[]> = {
   'kingston-library': ['kingston free library', 'public library', 'kingston library'],
   'hope-commons': ['hope commons', 'hope', 'commons'],
   mainfare: ['mainfare', 'main fare'],
+  // "Butterfield" alone could be the dining hall or the dorm: Emily asks which.
+  butterfield: ['butterfield', 'butterfield dining'],
   'rams-den': ['rams den', 'ram den'],
   '193-coffee': ['193', '193 coffee', 'coffeehouse', '193 coffeehouse'],
   'dunkin-union': ['dunkin', 'dunkin donuts', 'dunks'],
@@ -449,7 +451,8 @@ const EXTRA_VOCAB = (
   'event events happening club clubs meeting free food price cost cheap cheapest expensive menu menus shuttle bus buses ' +
   'parking park bathroom restroom printer print library study eat hungry lunch dinner breakfast coffee elevator ' +
   'headache fever sick appointment pharmacy prescription immunization vaccine insurance doctor nurse ' +
-  'inside within building floors classrooms address phone website history built'
+  'inside within building floors classrooms address phone website history built dorm dorms dormitory dormitories residence residences ' +
+  'office offices class classes lecture'
 ).split(' ');
 
 let cached: Knowledge | undefined;
