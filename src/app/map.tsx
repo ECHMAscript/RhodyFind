@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@/components/Icon';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,7 +13,7 @@ import { LOCATION_BY_ID, type CampusLocation } from '@/data/locations';
 import { LAYER_BY_ID, MAP_LAYERS, layerPlaces, type MapLayer } from '@/data/mapLayers';
 import { menuFor } from '@/data/menus';
 import { PARKING_BOUNDS, PARKING_KIND_META, type ParkingKind } from '@/data/parking';
-import { PLACE_DETAILS } from '@/data/placeDetails';
+import { prefetchDetails } from '@/data/places/store';
 import { currentPosition, decodeEndpoint, encodeEndpoint, fromLocation, type Endpoint } from '@/lib/endpoints';
 import {
   arrivalTime,
@@ -136,8 +136,11 @@ export default function MapScreen() {
   // The place a "Learn more" page is about: the destination, or the building
   // a destination restroom or printer is in.
   const toPlace = to?.id ? LOCATION_BY_ID[to.id] : undefined;
-  const aboutId = toPlace && (PLACE_DETAILS[toPlace.id] ? toPlace.id : toPlace.building);
-  const aboutPlace = aboutId && PLACE_DETAILS[aboutId] ? LOCATION_BY_ID[aboutId] : undefined;
+  // Every place has a page now.
+  const aboutPlace = toPlace ? LOCATION_BY_ID[toPlace.building ?? toPlace.id] : undefined;
+  // The page's details start downloading as soon as a destination is picked,
+  // so "Learn more" usually opens with them already here.
+  useEffect(() => prefetchDetails(aboutPlace?.id), [aboutPlace?.id]);
   const nearby = useMemo(() => (to ? findNearest(to, { k: 3, excludeId: to.id }) : []), [to]);
 
   // Turn-by-turn navigation. Navigation belongs to the route it was started
@@ -448,6 +451,8 @@ export default function MapScreen() {
         <Pressable
           style={({ hovered }: any) => [styles.learnMore, hovered && { backgroundColor: colors.keaneyTint }]}
           onPress={() => router.push(`/place/${aboutPlace.id}`)}
+          onHoverIn={() => prefetchDetails(aboutPlace.id)}
+          onPressIn={() => prefetchDetails(aboutPlace.id)}
           accessibilityRole="button"
         >
           <MaterialCommunityIcons name="information-outline" size={20} color={colors.navy} />
@@ -456,11 +461,13 @@ export default function MapScreen() {
             <Text style={styles.learnMoreSub} numberOfLines={1}>
               {menuFor(aboutPlace.id)
                 ? 'Menu, prices, photos and hours'
-                : PLACE_DETAILS[aboutPlace.id]?.parking
-                  ? 'Rates, how to pay and the rules'
+                : aboutPlace.category === 'parking'
+                  ? 'Who can park, rates and what’s nearby'
+                : aboutPlace.category === 'residence'
+                  ? 'Photos, the hall’s neighbors and how to get there'
                 : ['dining', 'store', 'worship', 'health'].includes(aboutPlace.category)
                   ? 'Photos, hours, phone and more'
-                : 'Photo, floors, bathrooms and more'}
+                : 'Photos, facts, events and what’s nearby'}
             </Text>
           </View>
           <MaterialCommunityIcons name="chevron-right" size={22} color={colors.navy} />

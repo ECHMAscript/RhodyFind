@@ -9,7 +9,8 @@
 // Building is O(total size of the data); after that each question only touches
 // the parts it's about.
 import { LOCATIONS, PLACES, type CampusLocation, type Category } from '@/data/locations';
-import { PLACE_DETAILS } from '@/data/placeDetails';
+import { hasDetails, peekDetails } from '@/data/places/store';
+import type { PlaceDetails } from '@/data/places/types';
 import { CLUBS, EVENTS, type ClubEvent } from '@/data/campusLife';
 import {
   BOOK_STEPS,
@@ -29,7 +30,10 @@ import { TypoIndex } from './typoIndex';
 import { InvertedIndex } from './bm25';
 import { KnowledgeGraph } from './graph';
 import { STOP, stem, tokens } from './text';
+import { HOURS, openAt } from '@/data/places/hours';
 import type { EmilyAction } from './types';
+
+export { HOURS, openAt };
 
 // ------------------------------------------------------------------ What the words mean
 
@@ -195,41 +199,7 @@ const INSIDE: Record<string, string> = {
   'high-1': 'emporium',
 };
 
-/** Minutes after midnight; a close past 24:00 runs into the next day. */
-type Span = [open: number, close: number];
-const h = (hh: number, mm = 0) => hh * 60 + mm;
-// Opening hours by weekday (0 = Sunday), structured from the places' pages
-// (src/data/placeDetails.ts, which cites each source). Places whose hours are
-// unclear there are left out, and Emily says she doesn't know.
-const week = (
-  sun: Span | null,
-  mon: Span | null,
-  tue: Span | null,
-  wed: Span | null,
-  thu: Span | null,
-  fri: Span | null,
-  sat: Span | null,
-) => [sun, mon, tue, wed, thu, fri, sat];
-export const HOURS: Record<string, (Span | null)[]> = {
-  'taste-of-korea': week([h(13), h(21)], [h(11), h(21)], [h(11), h(21)], [h(11), h(21)], [h(11), h(21)], [h(11), h(21)], [h(13), h(21)]),
-  'high-1': week([h(11), h(24)], [h(11), h(24)], [h(11), h(24)], [h(11), h(24)], [h(11), h(24)], [h(11), h(26)], [h(11), h(26)]),
-  'kingston-pizza': week(...(Array(7).fill([h(11), h(23)]) as [Span, Span, Span, Span, Span, Span, Span])),
-  'emporium-paid-lot': week(...(Array(7).fill([0, h(24)]) as [Span, Span, Span, Span, Span, Span, Span])),
-  // Health Services' academic-year clinic hours (src/data/healthServices.ts has the full calendar).
-  'health-services': week([h(10), h(16)], [h(8), h(20)], [h(8), h(20)], [h(8), h(20)], [h(8), h(20)], [h(8), h(20)], [h(10), h(16)]),
-};
-
-/** Whether a place is open at a weekday and minute: true, false, or undefined (unknown). */
-export function openAt(placeId: string, day: number, minute: number): { open: boolean; until?: number } | undefined {
-  const spans = HOURS[placeId];
-  if (!spans) return undefined;
-  const today = spans[day];
-  if (today && minute >= today[0] && minute < today[1]) return { open: true, until: today[1] };
-  // Still open from last night (High 1 until 2 a.m.).
-  const before = spans[(day + 6) % 7];
-  if (before && before[1] > h(24) && minute < before[1] - h(24)) return { open: true, until: before[1] - h(24) };
-  return { open: false };
-}
+// Opening hours are shared with the place pages (src/data/places/hours.ts).
 
 export type Feature = 'bathroom' | 'elevator' | 'printer';
 const FEATURE_WORDS: Record<Feature, string[]> = {
@@ -287,6 +257,13 @@ export type Knowledge = {
 
 const nameWords = (s: string) => tokens(s).filter((w) => !GENERIC.has(w));
 
+// Places' details are loaded on demand (data/places/store.ts); Emily's chat
+// loads them all (loadAllDetails) before her knowledge is first built.
+const allDetails = () =>
+  LOCATIONS.filter((l) => hasDetails(l.id))
+    .map((l) => [l.id, peekDetails(l.id)] as const)
+    .filter((e): e is readonly [string, PlaceDetails] => !!e[1]);
+
 function build(): Knowledge {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const graph = new KnowledgeGraph();
@@ -324,7 +301,7 @@ function build(): Knowledge {
     if (l.category === 'restroom' && l.building) graph.addEdge(`place:${l.building}`, 'has', 'feature:bathroom');
     if (l.category === 'printing' && l.building) graph.addEdge(`place:${l.building}`, 'has', 'feature:printer');
   }
-  for (const [id, d] of Object.entries(PLACE_DETAILS)) {
+  for (const [id, d] of allDetails()) {
     if (d.bathrooms) graph.addEdge(`place:${id}`, 'has', 'feature:bathroom');
     if (d.accessibility && /elevator/i.test(d.accessibility) && !/no elevator|elevator: no/i.test(d.accessibility))
       graph.addEdge(`place:${id}`, 'has', 'feature:elevator');
@@ -405,7 +382,7 @@ function build(): Knowledge {
   }
 
   // Everything else people might ask about, as passages.
-  for (const [id, d] of Object.entries(PLACE_DETAILS)) {
+  for (const [id, d] of allDetails()) {
     const p = placeById.get(id);
     if (!p) continue;
     const action: EmilyAction = { kind: 'open', href: `/place/${id}`, label: `About ${p.name}` };

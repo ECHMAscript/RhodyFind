@@ -28,14 +28,14 @@ const TITLES: [RegExp, string][] = [
   [/^\/health/, 'Health Services'],
   [/^\/shuttle/, 'URI Shuttle'],
   [/^\/performance/, 'Performance'],
-  [/^\/place\//, 'Place'],
   [/^\/menu\//, 'Menu'],
 ];
 
 export default function RootLayout() {
   const pathname = usePathname();
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
+    // A place's page titles the tab with the place's name itself.
+    if (Platform.OS !== 'web' || pathname.startsWith('/place/')) return;
     const page = TITLES.find(([re]) => re.test(pathname))?.[1];
     document.title = page ? `${page} · RhodyFind` : 'RhodyFind · Find your way around URI';
   }, [pathname]);

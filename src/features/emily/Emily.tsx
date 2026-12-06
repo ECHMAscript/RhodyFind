@@ -27,6 +27,7 @@ import { findNearestByRoute } from '@/lib/nearestByRoute';
 import { findRoute } from '@/lib/routing/router';
 import { breakpoints, colors, radius, shadow } from '@/theme';
 import { GREETING, reply, type EmilyAction, type EmilyMemory, type EmilyReply } from './brain';
+import { loadAllDetails, prefetchDetails } from '@/data/places/store';
 import { knowledge } from './knowledge';
 
 const AVATAR = require('../../../assets/emily/emily.webp');
@@ -71,6 +72,11 @@ function closest(here: LatLng, a: { category?: Category; ids?: string[] }): Camp
 }
 
 let nextId = 1;
+
+// Emily reads every place's details, which load on demand; her knowledge is
+// built once they're all here. Shared, so it happens once.
+let ready: Promise<unknown> | undefined;
+const getReady = () => (ready ??= loadAllDetails().then(() => knowledge()));
 // Read only in event handlers.
 const clockMs = () => Date.now();
 
@@ -130,6 +136,7 @@ export default function Emily() {
         return;
       }
       case 'open':
+        if (a.href.startsWith('/place/')) prefetchDetails(a.href.slice(7));
         setOpen(false);
         router.push(a.href as never);
         return;
@@ -146,20 +153,26 @@ export default function Emily() {
     }
   };
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     const t = text.trim();
     if (!t || typing) return;
     setDraft('');
     setMessages((m) => [...m, { id: nextId++, from: 'me', reply: { text: t } }]);
     setTyping(true);
+    const started = clockMs();
+    // Normally done already (it starts when the chat opens).
+    await getReady().catch(() => {});
     const { reply: r, memory: mem } = reply(t, { now: clockMs(), memory: memory.current, n: turn.current++ });
     memory.current = mem;
     // A short pause so the answer reads as a reply, not a flash.
-    setTimeout(() => {
-      setTyping(false);
-      say(r);
-      if (r.go) run(r.go);
-    }, 380);
+    setTimeout(
+      () => {
+        setTyping(false);
+        say(r);
+        if (r.go) run(r.go);
+      },
+      Math.max(0, 380 - (clockMs() - started)),
+    );
   };
 
   const restart = () => {
@@ -169,7 +182,7 @@ export default function Emily() {
 
   // Build Emily's indexes as soon as the chat opens, not on the first question.
   useEffect(() => {
-    if (open) setTimeout(knowledge, 0);
+    if (open) setTimeout(() => getReady().catch(() => {}), 0);
   }, [open]);
 
   // Newest message in view.

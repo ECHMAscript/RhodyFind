@@ -46,6 +46,8 @@
     "build:wasm": "make -C cpp wasm",
     "build:campus-life": "node scripts/build-campus-life.mjs",
     "build:shuttle": "node scripts/build-shuttle.mjs",
+    "build:place-loaders": "node scripts/build-place-loaders.mjs",
+    "build:place-photos": "python3 scripts/build-place-photos.py",
     "build:footprints": "npx -y tsx@4.19.2 scripts/build-footprints.ts"
   },
   "private": true

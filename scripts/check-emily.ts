@@ -17,6 +17,8 @@ const check = (ok: boolean, msg: string) => {
     ._extensions;
   for (const ext of ['.webp', '.jpg', '.jpeg', '.png']) exts[ext] = (m, f) => void (m.exports = f);
   const { reply }: Brain = await import('../src/features/emily/brain');
+  // Place details load on demand; Emily's chat loads them all before answering.
+  await (await import('../src/data/places/store')).loadAllDetails();
   const now = Date.parse('2026-12-07T15:00:00Z'); // a Monday, 10 a.m. in Kingston
   const ask = (q: string, memory = {}) => reply(q, { now, memory });
   const show = (q: string) => {

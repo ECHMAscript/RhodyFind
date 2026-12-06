@@ -32,6 +32,8 @@ export default function EmilyBench() {
     setRunning(true);
     // Let "Running…" paint, then measure (loading the code and building the indexes the first time).
     setTimeout(async () => {
+      // Emily reads every place's details, which load on demand.
+      await (await import('@/data/places/store')).loadAllDetails();
       const { runEmilyBench } = await import('./bench');
       setResult(runEmilyBench());
       setRunning(false);

@@ -9,7 +9,7 @@
 // Everything runs on the device. Pure: no React, no navigation; the chat
 // (Emily.tsx) carries out the actions.
 import { CATEGORY_META, LOCATIONS, PLACES, type CampusLocation, type Category } from '@/data/locations';
-import { PLACE_DETAILS } from '@/data/placeDetails';
+import { peekDetails } from '@/data/places/store';
 import { HS, SERVICES, statusOf } from '@/data/healthServices';
 import { MENUS } from '@/data/menus';
 import { formatMiles } from '@/lib/geo';
@@ -85,7 +85,7 @@ const amenity = (category: Category, buildingId: string) =>
 const firstSentences = (s: string, n = 2) => (s.match(/[^.!?]+[.!?]+/g) ?? [s]).slice(0, n).join('').trim();
 
 function placeFact(place: CampusLocation, attr: Attr, now: number, frame?: Frame): EmilyReply {
-  const d = PLACE_DETAILS[place.id];
+  const d = peekDetails(place.id);
   const name = place.name;
   const learn: EmilyAction = { kind: 'open', href: `/place/${place.id}`, label: `About ${shortName(place)}` };
   const route: EmilyAction = { kind: 'route', placeId: place.id, label: 'Directions' };
@@ -692,9 +692,8 @@ export function reply(
 
   // Directions to a place, or just its name: take them there.
   if (place) {
-    const learn: EmilyAction[] = PLACE_DETAILS[place.id]
-      ? [{ kind: 'open', href: `/place/${place.id}`, label: `About ${shortName(place)}` }]
-      : [];
+    // Every place has a page.
+    const learn: EmilyAction[] = [{ kind: 'open', href: `/place/${place.id}`, label: `About ${shortName(place)}` }];
     const route: EmilyAction = { kind: 'route', placeId: place.id, label: 'Directions' };
     return done({ text: `Taking you to ${place.name}. Here’s the way!`, go: route, actions: [route, ...learn] }, { placeId: place.id });
   }

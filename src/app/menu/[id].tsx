@@ -34,7 +34,7 @@ import {
 import type { IconName } from '@/data/locations';
 import { itemOptions, menuAverages, menuFor, money, type Menu, type MenuItem, type MenuOption, type MenuSection } from '@/data/menus';
 import { PHOTOS } from '@/data/photos';
-import { PLACE_DETAILS } from '@/data/placeDetails';
+import { usePlaceDetails } from '@/data/places/store';
 import { breakpoints, colors, imageFill, radius, shadow } from '@/theme';
 
 // Each menu picks a theme (components/menu/theme.tsx): Albie's keeps its neon
@@ -65,7 +65,7 @@ export default function MenuScreen() {
   const t = MENU_THEMES[menu?.theme ?? 'board'];
   const styles = stylesFor(t);
   useThemeFonts(t);
-  const details = id ? PLACE_DETAILS[id] : undefined;
+  const { details } = usePlaceDetails(id);
   const hours = splitHours(details?.hours);
   const { width } = useWindowDimensions();
   const compact = width < breakpoints.tablet;

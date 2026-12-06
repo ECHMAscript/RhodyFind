@@ -11,7 +11,8 @@ import { LocationField } from '@/components/LocationField';
 import { TravelModes } from '@/components/TravelModes';
 import { CATEGORY_META, QUICK_CATEGORIES, type Category, type IconName } from '@/data/locations';
 import { PHOTOS, type Photo } from '@/data/photos';
-import { placePhoto } from '@/data/placeDetails';
+import { placePhoto } from '@/data/places/photos';
+import { prefetchDetails } from '@/data/places/store';
 import { PlaceThumb } from '@/components/PlaceThumb';
 import { currentPosition, encodeEndpoint, fromLocation, type Endpoint } from '@/lib/endpoints';
 import { formatMiles, TRAVEL_MODES, type TravelMode } from '@/lib/geo';
@@ -343,6 +344,8 @@ export default function Home() {
                 <Pressable
                   key={p.id}
                   onPress={() => router.push(`/place/${p.id}`)}
+                  onHoverIn={() => prefetchDetails(p.id)}
+                  onPressIn={() => prefetchDetails(p.id)}
                   style={({ hovered }: any) => [styles.photoCard, hovered && styles.photoCardHover]}
                   accessibilityRole="button"
                   accessibilityLabel={`Learn more about ${p.name}`}
