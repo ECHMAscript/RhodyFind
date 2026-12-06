@@ -45,6 +45,40 @@ font = TTFont(FULL_FONT)
 sub = subset.Subsetter(opts)
 sub.populate(unicodes=sorted(set(glyphs.values())))
 sub.subset(font)
+
+# Keep each icon where it's drawn. Saving recalculates every glyph's bounds
+# (the full font stores 0 for them), but the left side bearings in hmtx stay 0.
+# Browsers trust the side bearing and slide the outline so its left edge sits
+# there, which pushed every narrow icon (map pins, "P", buildings) to the left
+# of its circle. Matching the side bearing to the outline's real left edge
+# draws each icon exactly as designed, centered in its box.
+glyf, hmtx = font['glyf'], font['hmtx']
+
+# A few icons are drawn well off the middle of their square (the buffet sits
+# 18% low), which shows inside a round badge. Those more than 5% off are moved
+# to the middle. Kept as drawn: the spinner, which turns about its own center,
+# and the play triangle, set right on purpose so it looks balanced.
+KEEP_AS_DRAWN = {'loading', 'play'}
+name_of = {font.getBestCmap()[cp]: name for name, cp in glyphs.items() if cp in font.getBestCmap()}
+upm = font['head'].unitsPerEm
+em_mid_y = (font['hhea'].ascent + font['hhea'].descent) / 2
+moved = []
+
+for name in font.getGlyphOrder():
+    g = glyf[name]
+    g.recalcBounds(glyf)
+    if not hasattr(g, 'xMin') or g.isComposite():
+        continue
+    icon = name_of.get(name)
+    dx = hmtx[name][0] / 2 - (g.xMin + g.xMax) / 2
+    dy = em_mid_y - (g.yMin + g.yMax) / 2
+    if icon and icon not in KEEP_AS_DRAWN and max(abs(dx), abs(dy)) > 0.05 * upm:
+        g.coordinates.translate((round(dx), round(dy)))
+        g.recalcBounds(glyf)
+        moved.append(icon)
+    hmtx[name] = (hmtx[name][0], g.xMin)
 font.save(OUT_FONT)
+if moved:
+    print(f'Centered {len(moved)} icons drawn off the middle: {", ".join(sorted(moved))}')
 
 print(f'{len(glyphs)} icons: {OUT_FONT.stat().st_size / 1024:.0f} KB font (full: {FULL_FONT.stat().st_size / 1024:.0f} KB)')
