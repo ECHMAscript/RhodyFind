@@ -340,15 +340,15 @@ export default function MapScreen() {
   const onUserPan = useCallback(() => setCameraFree(true), []);
 
   // "Show parking": every lot around campus outlined and colored by who can park there.
-  // Which places the map shows: a few highlights by default, or one kind
+  // Which places the map shows: a spread-out mix by default, or one kind
   // (classes, dorms, offices & clubs, other places, parking) from the filter.
-  const [layer, setLayer] = useState<MapLayer>('highlights');
+  const [layer, setLayer] = useState<MapLayer>('campus');
   const [layerMenu, setLayerMenu] = useState(false);
   const showParking = layer === 'parking';
   const shownPlaces = layerPlaces(layer);
   // Choosing a kind frames its places (parking: every lot's outline).
   const layerFit = useMemo(
-    () => (layer === 'parking' ? PARKING_BOUNDS : layer === 'highlights' || layer === 'all' ? undefined : layerPlaces(layer)),
+    () => (layer === 'parking' ? PARKING_BOUNDS : layer === 'campus' || layer === 'all' ? undefined : layerPlaces(layer)),
     [layer],
   );
   const mapFit = layerFit && !follow ? layerFit : fitTo;
@@ -588,7 +588,7 @@ export default function MapScreen() {
       fitTo={mapFit}
       onUserPan={onUserPan}
       showParking={showParking}
-      labelPlaces={layer !== 'highlights' && layer !== 'all'}
+      labelPlaces={layer !== 'campus' && layer !== 'all'}
       revealMode={navigating ? undefined : mode}
       // Phone, sheet down: the sheet covers the bottom. Phone, planning: the
       // panel's rounded top overlaps the map by PANEL_OVERLAP.

@@ -95,22 +95,35 @@ const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y <
  * of those already kept. The rest show their name on hover; zooming in makes
  * room for more. O(n²) over the shown places, redone after each zoom or pan.
  */
-function useLabelsThatFit(places: CampusLocation[], enabled: boolean): Set<string> | undefined {
+function useLabelsThatFit(
+  places: CampusLocation[],
+  enabled: boolean,
+  framing: L.LatLngTuple[],
+  bottomInset: number,
+): Set<string> | undefined {
   const map = useMap();
   const [fit, setFit] = useState<Set<string>>();
+  const inset = useRef(bottomInset);
+  useEffect(() => {
+    inset.current = bottomInset;
+  }, [bottomInset]);
   useEffect(() => {
     if (!enabled) return;
     let frame = 0;
-    const measure = () => {
+    // Where each place will be on screen, in a given view.
+    const measure = (view?: { center: L.LatLng; zoom: number }) => {
+      const half = map.getSize().divideBy(2);
+      const at = (p: CampusLocation) =>
+        view
+          ? map.project([p.lat, p.lng], view.zoom).subtract(map.project(view.center, view.zoom)).add(half)
+          : map.latLngToContainerPoint([p.lat, p.lng]);
+      const points = places.map(at);
       const kept: Box[] = [];
       const ids = new Set<string>();
       // Pins first, so no label covers another place's pin.
-      for (const p of places) {
-        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
-        kept.push({ x: pt.x - 15, y: pt.y - 15, w: 30, h: 30 });
-      }
+      for (const pt of points) kept.push({ x: pt.x - 15, y: pt.y - 15, w: 30, h: 30 });
       places.forEach((p, i) => {
-        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+        const pt = points[i];
         const w = p.name.length * 6.6 + 16;
         const h = 24;
         const side = p.labelSide ?? 'top';
@@ -127,19 +140,23 @@ function useLabelsThatFit(places: CampusLocation[], enabled: boolean): Set<strin
         kept.push(box);
         ids.add(p.id);
       });
-      setFit(ids);
+      // Only re-render the pins when the set of names changes.
+      setFit((old) => (old && old.size === ids.size && [...ids].every((id) => old.has(id)) ? old : ids));
     };
     const later = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => measure());
     };
-    later();
+    // New places, or a new framing: work out the names for the view the
+    // camera is heading to, now, so they appear with the pins instead of
+    // after the zoom-and-pan animation ends.
+    measure(framing.length ? fitTarget(map, framing, inset.current) : undefined);
     map.on('zoomend moveend resize', later);
     return () => {
       cancelAnimationFrame(frame);
       map.off('zoomend moveend resize', later);
     };
-  }, [map, places, enabled]);
+  }, [map, places, enabled, framing]);
   return enabled ? fit : undefined;
 }
 
@@ -152,7 +169,11 @@ function PlacePins({
   hasRoute,
   fromId,
   toId,
+  framing,
+  bottomInset,
 }: {
+  framing: L.LatLngTuple[];
+  bottomInset: number;
   places: CampusLocation[];
   onPress?: (place: CampusLocation) => void;
   labelPlaces: boolean;
@@ -161,7 +182,7 @@ function PlacePins({
   fromId?: string;
   toId?: string;
 }) {
-  const fit = useLabelsThatFit(places, labelPlaces);
+  const fit = useLabelsThatFit(places, labelPlaces, framing, bottomInset);
   return (
     <>
       {places.map((p) => (
@@ -203,6 +224,26 @@ const ParkingShape = memo(function ParkingShape({ area, onPress }: { area: Parki
   );
 });
 
+/**
+ * How the map frames a set of points. Padding scales with the map: 60 px on a
+ * big screen, about 24 px on a phone's map strip, so a short route isn't
+ * framed far away. The top gets room for the pins, which stand about 34 px
+ * above their point.
+ */
+function fitOptions(map: L.Map, count: number, bottomInset: number): L.FitBoundsOptions {
+  const size = map.getSize();
+  const pad = Math.round(Math.max(20, Math.min(60, Math.min(size.x, size.y) * 0.07)));
+  return { paddingTopLeft: [pad, pad + 30], paddingBottomRight: [pad, pad + bottomInset], maxZoom: count > 1 ? 18 : 17 };
+}
+
+/** The view fitting these points will end on (Leaflet's own calculation), before the camera gets there. */
+function fitTarget(map: L.Map, points: L.LatLngTuple[], bottomInset: number): { center: L.LatLng; zoom: number } {
+  const internal = map as unknown as {
+    _getBoundsCenterZoom: (b: L.LatLngBounds, o: L.FitBoundsOptions) => { center: L.LatLng; zoom: number };
+  };
+  return internal._getBoundsCenterZoom(L.latLngBounds(points), fitOptions(map, points.length, bottomInset));
+}
+
 function FitBounds({ points, bottomInset }: { points: L.LatLngTuple[]; bottomInset: number }) {
   const map = useMap();
   // Read when fitting, so a changing inset doesn't refit the map by itself.
@@ -212,17 +253,7 @@ function FitBounds({ points, bottomInset }: { points: L.LatLngTuple[]; bottomIns
   }, [bottomInset]);
   useEffect(() => {
     if (!points.length) return;
-    // Padding that scales with the map: 60 px on a big screen, about 24 px on
-    // a phone's map strip, so a short route isn't framed far away. The top
-    // gets room for the pins, which stand about 34 px above their point.
-    const size = map.getSize();
-    const pad = Math.round(Math.max(20, Math.min(60, Math.min(size.x, size.y) * 0.07)));
-    map.fitBounds(L.latLngBounds(points), {
-      paddingTopLeft: [pad, pad + 30],
-      paddingBottomRight: [pad, pad + inset.current],
-      maxZoom: points.length > 1 ? 18 : 17,
-      animate: true,
-    });
+    map.fitBounds(L.latLngBounds(points), { ...fitOptions(map, points.length, inset.current), animate: true });
   }, [map, points]);
   // The map's container can resize (the mobile layout, or a phone browser's
   // toolbar sliding away). Resizing redraws the route, so never mid-zoom:
@@ -464,6 +495,8 @@ export const CampusMap = memo(function CampusMap({
         hasRoute={hasRoute}
         fromId={from?.id}
         toId={to?.id}
+        framing={follow && userFix ? NO_POINTS : frame}
+        bottomInset={bottomInset}
       />
 
       {path && (
