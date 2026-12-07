@@ -21,6 +21,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@/components/Icon';
 import { Header } from '@/components/Header';
+import { Carousel } from '@/components/Carousel';
 import { EventTicket } from '@/components/CampusLife';
 import { ParkingCard } from '@/components/place/ParkingCard';
 import { PLACE_THEMES, TILE_COLORS, type PlaceTheme } from '@/components/place/theme';
@@ -347,11 +348,11 @@ export default function PlaceScreen() {
           {!!around?.nearby.length && (
             <View style={{ gap: 12 }}>
               <SectionTitle icon="walk" title="Nearby" color={theme.accent} />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nearby}>
+              <Carousel itemWidth={compact ? 180 : 220} label="Places nearby" arrows={!compact}>
                 {around.nearby.map((n) => (
                   <NearbyCard key={n.location.id} place={n.location} minutes={n.minutes} />
                 ))}
-              </ScrollView>
+              </Carousel>
             </View>
           )}
 
@@ -1045,9 +1046,7 @@ const styles = StyleSheet.create({
   priceLabel: { fontSize: 14, fontWeight: '800', color: colors.navy },
   priceValue: { fontSize: 28, fontWeight: '900', color: colors.navy },
 
-  nearby: { gap: 12, paddingBottom: 6, paddingRight: 4 },
   nearbyCard: {
-    width: 200,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     overflow: 'hidden',
