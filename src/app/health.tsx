@@ -77,7 +77,7 @@ export default function HealthScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header />
+      <Header crumbs={[{ label: 'Health Services' }]} />
       <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 56 }}>
         {/* Emergency first, always */}
         <Pressable onPress={() => tel('911')} style={styles.emergency} accessibilityRole="button" accessibilityLabel="Emergency: call 911">

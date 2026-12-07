@@ -22,6 +22,7 @@ import {
   type ClubEvent,
 } from '@/data/campusLife';
 import { LOCATION_BY_ID, type IconName } from '@/data/locations';
+import { useReveal } from '@/lib/useReveal';
 import { breakpoints, colors, radius, shadow } from '@/theme';
 
 type Tab = 'events' | 'clubs';
@@ -82,6 +83,19 @@ export default function ClubsScreen() {
     return groups;
   }, [events, now]);
 
+  // A screenful first, everything a beat later, so the page opens at once.
+  const reveal = useReveal(16);
+  const shownDays = useMemo(() => {
+    let left = reveal;
+    const out: ((typeof days)[number] & { shown: ClubEvent[] })[] = [];
+    for (const d of days) {
+      if (left <= 0) break;
+      out.push({ ...d, shown: d.events.slice(0, left) });
+      left -= d.events.length;
+    }
+    return out;
+  }, [days, reveal]);
+
   const clubs = useMemo(
     () =>
       CLUBS.filter(
@@ -99,7 +113,7 @@ export default function ClubsScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header />
+      <Header crumbs={[{ label: 'Clubs & Events' }]} />
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         {/* Hero: a navy banner strung with pennants */}
         <LinearGradient colors={[colors.navy, colors.navySoft]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, compact && styles.heroCompact]}>
@@ -193,7 +207,7 @@ export default function ClubsScreen() {
 
               {/* The calendar, day by day */}
               {days.length === 0 && <Empty text="No upcoming events match. Try another filter." />}
-              {days.map((d) => (
+              {shownDays.map((d) => (
                 <View key={d.key} style={styles.day}>
                   <View style={styles.dayHead}>
                     <View style={styles.dayDot} />
@@ -203,7 +217,7 @@ export default function ClubsScreen() {
                     </Text>
                   </View>
                   <View style={[styles.dayList, wide && styles.dayListWide]}>
-                    {d.events.map((e) => (
+                    {d.shown.map((e) => (
                       <View key={e.id} style={wide ? styles.dayCell : undefined}>
                         <EventTicket event={e} open={openEvent === e.id} onPress={() => setOpenEvent(openEvent === e.id ? undefined : e.id)} />
                         {openEvent === e.id && <EventDetails event={e} onClub={() => openEventClub(e)} />}
@@ -227,7 +241,7 @@ export default function ClubsScreen() {
 
               {clubs.length === 0 && <Empty text="No clubs match. Try another search." />}
               <View style={styles.grid}>
-                {clubs.map((c) => (
+                {clubs.slice(0, reveal).map((c) => (
                   <ClubCard key={c.id} club={c} events={eventsByClub[c.id] ?? 0} compact={compact} wide={wide} onPress={() => setOpenClub(c)} />
                 ))}
               </View>

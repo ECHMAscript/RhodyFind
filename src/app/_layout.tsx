@@ -40,9 +40,12 @@ export default function RootLayout() {
     document.title = page ? `${page} · RhodyFind` : 'RhodyFind · Find your way around URI';
   }, [pathname]);
 
-  // The web map draws its pins with this icon font, so load it before rendering.
+  // The icon font. On the web the page draws straight away (the font is
+  // preloaded by the HTML, and icons appear the moment it lands, a few ms);
+  // waiting for it kept the whole page blank. The native app waits, as
+  // before.
   const [loaded] = useFonts(MaterialCommunityIcons.font);
-  if (!loaded) return null;
+  if (!loaded && Platform.OS !== 'web') return null;
 
   // On the web, only the page in the address bar is mounted. A stack (the
   // native pattern) kept every visited page alive under the current one: after

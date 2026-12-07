@@ -113,7 +113,7 @@ export default function MenuScreen() {
   if (!menu) {
     return (
       <View style={styles.screen}>
-        <Header />
+        <Header crumbs={[{ label: 'Menu' }]} />
         <View style={[styles.page, { paddingTop: 40, gap: 12 }]}>
           <Text style={styles.sectionTitle}>No menu yet</Text>
           <Pressable onPress={back} style={styles.back}>
@@ -198,7 +198,7 @@ export default function MenuScreen() {
   return (
     <ThemeContext.Provider value={{ t, styles }}>
       <View style={styles.screen}>
-        <Header />
+        <Header crumbs={[{ label: menu.name, href: `/place/${menu.placeId}` }, { label: 'Menu' }]} />
         <View ref={frame} style={{ flex: 1 }}>
           <Backdrop t={t} compact={compact} width={width} />
           <ScrollView

@@ -162,7 +162,7 @@ export default function ShuttleScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header />
+      <Header crumbs={[{ label: 'Shuttle' }]} />
       {/* Section tabs: a fixed bar above the scrolling page (a sticky header inside it misdraws on iPhone Safari) */}
       <View style={styles.tabsWrap}>
         <ScrollView

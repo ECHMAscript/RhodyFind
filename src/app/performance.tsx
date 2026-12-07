@@ -77,7 +77,7 @@ export default function PerformanceScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header />
+      <Header crumbs={[{ label: 'Performance' }]} />
       <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]}>
         <Text style={styles.eyebrow}>Performance</Text>
         <Text style={[styles.title, compact && styles.titleCompact]}>k-d tree vs. brute force</Text>

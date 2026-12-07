@@ -96,7 +96,7 @@ function routeBearingAt(coords: LatLng[], point: LatLng, segment: number): numbe
 }
 
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ from?: string; to?: string; mode?: TravelMode }>();
+  const params = useLocalSearchParams<{ from?: string; to?: string; mode?: TravelMode; layer?: string }>();
   const { width } = useWindowDimensions();
   const mobile = width < breakpoints.laptop;
 
@@ -345,7 +345,8 @@ export default function MapScreen() {
   // "Show parking": every lot around campus outlined and colored by who can park there.
   // Which places the map shows: a spread-out mix by default, or one kind
   // (classes, dorms, offices & clubs, other places, parking) from the filter.
-  const [layer, setLayer] = useState<MapLayer>('campus');
+  // ?layer=classes (from a place page's breadcrumb) opens the map on that filter.
+  const [layer, setLayer] = useState<MapLayer>(() => (MAP_LAYERS.some((l) => l.id === params.layer) ? (params.layer as MapLayer) : 'campus'));
   const [layerMenu, setLayerMenu] = useState(false);
   const showParking = layer === 'parking';
   const shownPlaces = layerPlaces(layer);

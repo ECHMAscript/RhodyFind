@@ -40,6 +40,23 @@ import { findRoute } from '@/lib/routing/router';
 import { findNearest } from '@/lib/search';
 import { breakpoints, colors, imageFill, radius, shadow } from '@/theme';
 
+// The map filter that shows each kind of place (the breadcrumb's middle step).
+const MAP_LAYER_OF: Record<CampusLocation['category'], string> = {
+  academic: 'classes',
+  residence: 'dorms',
+  office: 'offices',
+  parking: 'parking',
+  dining: 'other',
+  store: 'other',
+  recreation: 'other',
+  worship: 'other',
+  health: 'other',
+  landmark: 'other',
+  library: 'other',
+  restroom: 'other',
+  printing: 'other',
+};
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // Read once when the page opens (not on every render).
 const clockMs = () => Date.now();
@@ -110,7 +127,7 @@ export default function PlaceScreen() {
   if (!place) {
     return (
       <View style={styles.screen}>
-        <Header />
+        <Header crumbs={[{ label: 'Map', href: '/map' }, { label: 'Not found' }]} />
         <View style={styles.notFound}>
           <MaterialCommunityIcons name="map-marker-off-outline" size={44} color={colors.keaney} />
           <Text style={styles.notFoundTitle}>We couldn’t find that place</Text>
@@ -125,7 +142,6 @@ export default function PlaceScreen() {
   const theme = PLACE_THEMES[place.category];
   const icon = place.icon ?? CATEGORY_META[place.category].icon;
   const address = details?.address ?? place.subtitle;
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/map?to=${place.id}`));
 
   const share = async () => {
     const url =
@@ -154,7 +170,13 @@ export default function PlaceScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header />
+      <Header
+        crumbs={[
+          { label: 'Map', href: '/map' },
+          { label: theme.noun, href: `/map?layer=${MAP_LAYER_OF[place.category]}` },
+          { label: place.name },
+        ]}
+      />
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
         <Hero
           place={place}
@@ -165,7 +187,6 @@ export default function PlaceScreen() {
           compact={compact}
           open={open}
           address={address}
-          onBack={back}
           onPhotos={() => setLightbox(0)}
         />
 
@@ -448,7 +469,6 @@ function Hero({
   compact,
   open,
   address,
-  onBack,
   onPhotos,
 }: {
   place: CampusLocation;
@@ -459,7 +479,6 @@ function Hero({
   compact: boolean;
   open?: { open: boolean; text: string };
   address: string;
-  onBack: () => void;
   onPhotos: () => void;
 }) {
   const source = (compact && photo?.small) || photo?.source;
@@ -483,10 +502,6 @@ function Hero({
         style={StyleSheet.absoluteFill}
       />
       <View style={[styles.heroInner, compact && styles.heroInnerCompact]}>
-        <Pressable onPress={onBack} style={styles.glass} accessibilityRole="button" accessibilityLabel="Back">
-          <MaterialCommunityIcons name="arrow-left" size={18} color={colors.white} />
-          <Text style={styles.glassText}>Back</Text>
-        </Pressable>
         <View style={{ flex: 1 }} />
         <View style={styles.heroChips}>
           <View style={[styles.kindChip, { backgroundColor: theme.accent }]}>
