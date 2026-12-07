@@ -740,7 +740,7 @@ function Lightbox({ photos, start, name, onClose }: { photos: PlacePhoto[]; star
             {!!p.credit && (
               <Text style={styles.lightboxCredit} onPress={p.url ? () => Linking.openURL(p.url!) : undefined}>
                 {p.credit}
-                {p.url ? ' · Wikimedia Commons' : ''}
+                {p.url ? (p.url.includes('flickr.com') ? ' · Flickr' : ' · Wikimedia Commons') : ''}
               </Text>
             )}
           </View>

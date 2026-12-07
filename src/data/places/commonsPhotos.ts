@@ -139,6 +139,61 @@ export const COMMONS_PHOTOS: Record<string, PlacePhoto[]> = {
       url: 'https://commons.wikimedia.org/wiki/File:Washburn_Hall-1921.jpg',
     },
   ],
+  cbls: [
+    {
+      source: require('../../../assets/places/commons/cbls-1.webp'),
+      small: require('../../../assets/places/commons/cbls-1-sm.webp'),
+      aspect: 0.664,
+      color: '#8F8684',
+      caption: 'The Center for Biotechnology and Life Sciences (2013)',
+      credit: 'University of Rhode Island, CC BY 2.0',
+      url: 'https://www.flickr.com/photos/universityofrhodeisland/27691833133/',
+    },
+  ],
+  'alumni-center': [
+    {
+      source: require('../../../assets/places/commons/alumni-center-1.webp'),
+      small: require('../../../assets/places/commons/alumni-center-1-sm.webp'),
+      aspect: 2.404,
+      color: '#7D857B',
+      caption: 'The Alumni Center (2013)',
+      credit: 'University of Rhode Island, CC BY 2.0',
+      url: 'https://www.flickr.com/photos/universityofrhodeisland/27691259564/',
+    },
+  ],
+  'coastal-institute': [
+    {
+      source: require('../../../assets/places/commons/coastal-institute-1.webp'),
+      small: require('../../../assets/places/commons/coastal-institute-1-sm.webp'),
+      aspect: 1.506,
+      color: '#81807E',
+      caption: 'The Coastal Institute (2012)',
+      credit: 'University of Rhode Island, CC BY 2.0',
+      url: 'https://www.flickr.com/photos/universityofrhodeisland/28273305096/',
+    },
+  ],
+  ballentine: [
+    {
+      source: require('../../../assets/places/commons/ballentine-1.webp'),
+      small: require('../../../assets/places/commons/ballentine-1-sm.webp'),
+      aspect: 0.665,
+      color: '#52615F',
+      caption: 'Ballentine Hall (2005)',
+      credit: 'University of Rhode Island, CC BY 2.0',
+      url: 'https://www.flickr.com/photos/universityofrhodeisland/27691827333/',
+    },
+  ],
+  'hillside-hall': [
+    {
+      source: require('../../../assets/places/commons/hillside-hall-1.webp'),
+      small: require('../../../assets/places/commons/hillside-hall-1-sm.webp'),
+      aspect: 1.506,
+      color: '#596577',
+      caption: 'Hillside Hall (2013)',
+      credit: 'University of Rhode Island, CC BY 2.0',
+      url: 'https://www.flickr.com/photos/universityofrhodeisland/28203388512/',
+    },
+  ],
   'kingston-library': [
     {
       source: require('../../../assets/places/commons/kingston-library-1.webp'),

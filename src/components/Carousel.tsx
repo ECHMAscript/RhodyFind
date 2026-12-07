@@ -66,18 +66,23 @@ export function Carousel({
     const el = node();
     if (!web || !el) return;
     // Each card is a snap point (React Native Web drops this style if passed as a prop).
-    for (const card of Array.from(el.firstElementChild?.children ?? [])) (card as HTMLElement).style.scrollSnapAlign = 'start';
+    // The last card snaps to the end of the row, so the very end is a resting
+    // place too (otherwise the browser pulls the row back to a card's start).
+    const cards = Array.from(el.firstElementChild?.children ?? []) as HTMLElement[];
+    cards.forEach((card, i) => (card.style.scrollSnapAlign = i === cards.length - 1 ? 'end' : 'start'));
     el.style.scrollSnapType = 'x mandatory';
     el.style.cursor = 'grab';
     let startX = 0;
     let startScroll = 0;
     let moved = 0;
+    let lastDx = 0;
     let dragging = false;
     const down = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
       dragging = true;
       moved = 0;
       startX = e.clientX;
+      lastDx = 0;
       startScroll = el.scrollLeft;
       el.style.scrollSnapType = 'none';
       el.style.cursor = 'grabbing';
@@ -85,6 +90,7 @@ export function Carousel({
     const move = (e: PointerEvent) => {
       if (!dragging) return;
       const dx = e.clientX - startX;
+      lastDx = dx;
       moved = Math.max(moved, Math.abs(dx));
       if (moved > 4) {
         el.scrollLeft = startScroll - dx;
@@ -99,10 +105,13 @@ export function Carousel({
         el.style.scrollSnapType = 'x mandatory';
         return;
       }
-      // Settle on the nearest card (or the very end, if that's nearer).
-      const max = el.scrollWidth - el.clientWidth;
-      const card = Math.round(el.scrollLeft / step) * step;
-      glide(el, Math.abs(max - el.scrollLeft) < Math.abs(card - el.scrollLeft) ? max : card);
+      // Settle on the next card in the direction of the drag, so the row
+      // never springs back against it: dragging toward the end lands on the
+      // following card (or the end itself), dragging back on the one before.
+      const at = el.scrollLeft / step;
+      // (A hair of slack, so sitting exactly on a card doesn't skip past it.)
+      const card = (lastDx < 0 ? Math.ceil(at - 0.01) : Math.floor(at + 0.01)) * step;
+      glide(el, card);
     };
     // A drag ends with a click on the card under the pointer: swallow it.
     const click = (e: MouseEvent) => {

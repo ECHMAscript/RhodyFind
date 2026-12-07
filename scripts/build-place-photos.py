@@ -1,5 +1,6 @@
 """
-Downloads the free-license campus photos listed below from Wikimedia Commons,
+Downloads the free-license campus photos listed below from Wikimedia Commons
+and Flickr (URI's own account, where some photos are CC BY 2.0),
 saves a large and a small WebP of each in assets/places/commons/, and writes
 src/data/places/commonsPhotos.ts with each photo's credit, license, shape and
 average color (shown while it loads).
@@ -25,9 +26,12 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'assets/places/commons'
 OUT_TS = ROOT / 'src/data/places/commonsPhotos.ts'
 UA = {'User-Agent': 'RhodyFind campus app photo builder (non-commercial student project)'}
+# Flickr's pages only carry their data for an ordinary browser.
+BROWSER = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'}
 LARGE, SMALL = 1400, 640
 
-# place id -> [(Commons file, caption[, share of the height to crop off the top])]
+# place id -> [(Commons file or Flickr photo page, caption[, share of the height to crop off the top])]
+URI_FLICKR = 'https://www.flickr.com/photos/universityofrhodeisland/'
 PHOTOS = {
     'ryan-center': [('Ryan Center1.jpg', 'The arena from outside')],
     'meade-stadium': [
@@ -49,6 +53,13 @@ PHOTOS = {
         ),
     ],
     'washburn': [('Washburn Hall-1921.jpg', 'Washburn Hall on the Quad in 1921')],
+    # University of Rhode Island Photos on Flickr, CC BY 2.0 (most of that
+    # account is All Rights Reserved; only these are open).
+    'cbls': [(URI_FLICKR + '27691833133/', 'The Center for Biotechnology and Life Sciences (2013)')],
+    'alumni-center': [(URI_FLICKR + '27691259564/', 'The Alumni Center (2013)')],
+    'coastal-institute': [(URI_FLICKR + '28273305096/', 'The Coastal Institute (2012)')],
+    'ballentine': [(URI_FLICKR + '27691827333/', 'Ballentine Hall (2005)')],
+    'hillside-hall': [(URI_FLICKR + '28203388512/', 'Hillside Hall (2013)')],
     'kingston-library': [
         ('Kingston Rhode Island Free Library.jpg', 'The Kingston Free Library'),
         ('Kingston Free Library, South Kingstown, Rhode Island.png', 'An early photo of the library'),
@@ -72,20 +83,46 @@ def clean(html):
     return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', html or '')).strip()
 
 
+# Flickr's license numbers we can use (anything else, like All Rights Reserved
+# or non-commercial, is refused).
+FLICKR_LICENSES = {4: 'CC BY 2.0', 5: 'CC BY-SA 2.0', 9: 'CC0', 10: 'public domain'}
+
+
+def flickr(page_url):
+    """(image bytes, license, author, page) for a Flickr photo page, checking its license now."""
+    html = urllib.request.urlopen(urllib.request.Request(page_url, headers=BROWSER), timeout=60).read().decode('utf8', 'ignore')
+    lic = int(re.findall(r'"license":(\d+)', html)[0])
+    if lic not in FLICKR_LICENSES:
+        raise SystemExit(f'{page_url}: Flickr license {lic} is not one we can use')
+    # Flickr's sizes by letter: k is 2048 px on the long side, h 1600, o the original.
+    sizes = {k: u.replace('\\/', '/') for k, u in re.findall(r'"(\w{1,2})":\{"displayUrl":"([^"]+)"', html)}
+    pick = next((k for k in ('k', 'h', 'o', 'b', 'l', 'c') if k in sizes), None)
+    if not pick:
+        raise SystemExit(f'{page_url}: no image sizes found')
+    url = 'https:' + sizes[pick]
+    owner = re.search(r'"ownerNsid":"[^"]+","realname":"([^"]*)"', html) or re.search(r'"realname":"([^"]+)"', html)
+    data = urllib.request.urlopen(urllib.request.Request(url, headers=BROWSER), timeout=60).read()
+    return data, FLICKR_LICENSES[lic], (owner.group(1) if owner else 'University of Rhode Island'), page_url
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     entries = {}
     for place, files in PHOTOS.items():
         for n, (name, caption, *crop) in enumerate(files, 1):
-            info = api({'action': 'query', 'prop': 'imageinfo', 'iiprop': 'url|extmetadata', 'iiurlwidth': LARGE, 'titles': 'File:' + name})
-            page = next(iter(info['query']['pages'].values()))
-            ii = page['imageinfo'][0]
-            meta = ii['extmetadata']
-            license = clean(meta.get('LicenseShortName', {}).get('value'))
-            if not re.search(r'CC BY|CC0|Public domain|No restrictions', license, re.I):
-                raise SystemExit(f'{name}: license "{license}" is not one we can use')
-            artist = clean(meta.get('Artist', {}).get('value')).split(' (')[0]
-            data = urllib.request.urlopen(urllib.request.Request(ii.get('thumburl') or ii['url'], headers=UA), timeout=60).read()
+            if name.startswith('https://www.flickr.com/'):
+                data, license, artist, page_url = flickr(name)
+            else:
+                info = api({'action': 'query', 'prop': 'imageinfo', 'iiprop': 'url|extmetadata', 'iiurlwidth': LARGE, 'titles': 'File:' + name})
+                page = next(iter(info['query']['pages'].values()))
+                ii = page['imageinfo'][0]
+                meta = ii['extmetadata']
+                license = clean(meta.get('LicenseShortName', {}).get('value'))
+                if not re.search(r'CC BY|CC0|Public domain|No restrictions', license, re.I):
+                    raise SystemExit(f'{name}: license "{license}" is not one we can use')
+                artist = clean(meta.get('Artist', {}).get('value')).split(' (')[0]
+                data = urllib.request.urlopen(urllib.request.Request(ii.get('thumburl') or ii['url'], headers=UA), timeout=60).read()
+                page_url = ii['descriptionurl']
             img = Image.open(io.BytesIO(data)).convert('RGB')
             if crop:
                 img = img.crop((0, round(img.height * crop[0]), img.width, img.height))
@@ -102,7 +139,7 @@ def main():
                     'stem': stem,
                     'caption': caption,
                     'credit': f'{artist or "Unknown author"}, {license_text}',
-                    'url': ii['descriptionurl'],
+                    'url': page_url,
                     'aspect': round(img.width / img.height, 3),
                     'color': f'#{r:02X}{g:02X}{b:02X}',
                 }
