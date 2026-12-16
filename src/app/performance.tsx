@@ -22,6 +22,8 @@ type Source = 'native' | 'live';
 const NATIVE_ROWS = nativeResults.rows as BenchRow[];
 
 // Emily's benchmark, while she's turned on (src/features/flags.ts).
+// Loaded after the page: the other algorithms, kept only for comparison.
+const AlgorithmsSection = lazy(() => import('@/components/algorithms/AlgorithmsSection'));
 const EmilyBench = FEATURES.emily ? lazy(() => import('@/features/emily/EmilyBench')) : null;
 
 export default function PerformanceScreen() {
@@ -230,6 +232,10 @@ export default function PerformanceScreen() {
             <EmilyBench />
           </Suspense>
         )}
+
+        <Suspense fallback={null}>
+          <AlgorithmsSection />
+        </Suspense>
       </ScrollView>
     </View>
   );
