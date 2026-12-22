@@ -485,13 +485,6 @@ const PAGES: { words: string[]; phrases?: string[]; reply: EmilyReply }[] = [
     },
   },
   {
-    words: ['performance', 'benchmark', 'benchmarks', 'kd', 'tree'],
-    reply: {
-      text: 'The Performance page shows how fast RhodyFind’s search runs.',
-      actions: [{ kind: 'open', href: '/performance', label: 'Open Performance' }],
-    },
-  },
-  {
     words: ['map'],
     reply: { text: 'Here’s the campus map.', actions: [{ kind: 'open', href: '/map', label: 'Open the map' }] },
   },

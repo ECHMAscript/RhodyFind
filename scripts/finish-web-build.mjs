@@ -11,7 +11,7 @@
 //
 // Then writes 404.html (GitHub Pages serves it for every deep link).
 //   node scripts/finish-web-build.mjs   (run by npm run build:pages)
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const dist = new URL('dist/', root);
@@ -32,7 +32,7 @@ const routes = {
   '/clubs': one('clubs'),
   '/health': one('health'),
   '/shuttle': one('shuttle'),
-  '/performance': one('performance'),
+  '/privacy': one('privacy'),
   '/place/': placePage,
   '/menu/': menuPage,
 };
@@ -110,7 +110,7 @@ const head = `
     </style>`;
 
 const shell = `<div id="shell" aria-hidden="true">
-        <div class="bar"><div class="logo">Rhody<span>Find</span></div><nav><span>Home</span><span>Map</span><span>Clubs</span><span>Performance</span></nav></div>
+        <div class="bar"><div class="logo">Rhody<span>Find</span></div><nav><span>Home</span><span>Map</span><span>Clubs</span></nav></div>
         <div class="page"><div class="block hero"></div><div class="row"><div class="block"></div><div class="block"></div><div class="block"></div></div><div class="block wide"></div></div>
       </div>`;
 
@@ -119,6 +119,20 @@ if (html.includes('id="shell"')) throw new Error('dist/index.html is already fin
 html = html.replace('</head>', `${head}\n  </head>`).replace('<div id="root"></div>', `<div id="root">${shell}</div>`);
 writeFileSync(new URL('index.html', dist), html);
 writeFileSync(new URL('404.html', dist), html);
+
+// The privacy policy gets a file of its own. Other pages open through 404.html,
+// which answers "404 Not Found" before showing the page; the app stores check
+// this link, so it must answer 200, with the words in the HTML itself.
+const policy = JSON.parse(readFileSync(new URL('src/data/privacy.json', root), 'utf8'));
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const policyHtml = `<noscript><style>#shell{display:none}</style><h1>RhodyFind privacy policy</h1><p>Last updated ${esc(policy.updated)}</p>${policy.sections
+  .map((s) => `<h2>${esc(s.title)}</h2>${s.body.map((p) => `<p>${esc(p)}</p>`).join('')}`)
+  .join('')}<p><a href="${policy.contact}">${policy.contact}</a></p></noscript>`;
+mkdirSync(new URL('privacy/', dist), { recursive: true });
+writeFileSync(
+  new URL('privacy/index.html', dist),
+  html.replace(/<title>[^<]*<\/title>/, '<title>Privacy &amp; About · RhodyFind</title>').replace('</body>', `${policyHtml}</body>`),
+);
 console.log(
   `Finished dist/index.html and 404.html: shell, layout + font preloads, ${Object.keys(routes).length} pages and ${Object.keys(details).length} place details mapped.`,
 );

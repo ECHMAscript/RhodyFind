@@ -16,11 +16,11 @@ type Posting = { doc: number; tf: number };
 export class InvertedIndex<D> {
   private docs: D[] = [];
   private lengths: number[] = [];
-  /** Each passage's words, kept so the Performance page can compare against reading them all. */
+  /** Each passage's words, kept so bench.ts can compare against reading them all. */
   readonly words: string[][] = [];
   private postings = new Map<string, Posting[]>();
   private totalLength = 0;
-  /** Postings read during the last search (for the Performance page). */
+  /** Postings read during the last search (for bench.ts). */
   scanned = 0;
 
   get size() {

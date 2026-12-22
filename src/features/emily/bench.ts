@@ -1,6 +1,6 @@
 // Measures each step of Emily's pipeline against the naive way of doing it:
-// time per call and how much data each one reads. Shown on the Performance
-// page and printed by scripts/check-emily.ts.
+// time per call and how much data each one reads. Printed by
+// scripts/check-emily.ts.
 import { searchTerms } from './bm25';
 import { reply } from './brain';
 import { knowledge } from './knowledge';

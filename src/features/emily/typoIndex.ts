@@ -26,7 +26,7 @@ function deletes(w: string, d: number, out = new Set<string>()): Set<string> {
 export class TypoIndex {
   private keys = new Map<string, string[]>();
   private words = new Set<string>();
-  /** Words compared during the last lookup (for the Performance page). */
+  /** Words compared during the last lookup (for bench.ts). */
   compared = 0;
 
   get size() {

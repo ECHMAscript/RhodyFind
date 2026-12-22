@@ -18,7 +18,6 @@ const NAV = [
   { href: '/', label: 'Home' },
   { href: '/map', label: 'Map' },
   { href: '/clubs', label: 'Clubs' },
-  { href: '/performance', label: 'Performance' },
 ] as const;
 
 /** One step of the breadcrumb trail: a link, or (the last one) where you are. */

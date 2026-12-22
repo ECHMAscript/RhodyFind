@@ -1,4 +1,4 @@
-// Shared helpers for the Performance page's algorithm comparisons. Nothing in
+// Shared helpers for the algorithm comparisons. Nothing in
 // src/lib/algorithms is used by the map or Emily: these are other ways the app
 // *could* do its work, kept only to measure them side by side.
 

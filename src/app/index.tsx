@@ -381,6 +381,12 @@ export default function Home() {
               </Text>
             ))}
           </Text>
+          <Text style={styles.credits}>
+            RhodyFind is an independent student project, not an official University of Rhode Island app.{' '}
+            <Text style={styles.creditLink} onPress={() => router.push('/privacy')} accessibilityRole="link">
+              Privacy &amp; About
+            </Text>
+          </Text>
         </View>
       </ScrollView>
     </View>

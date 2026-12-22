@@ -18,9 +18,9 @@ export class PhraseMatcher<T> {
   private built = false;
   /** Phrases added. */
   phrases = 0;
-  /** Every phrase, kept so the Performance page can compare against checking each one. */
+  /** Every phrase, kept so bench.ts can compare against checking each one. */
   readonly list: string[][] = [];
-  /** Transitions followed during the last match (for the Performance page). */
+  /** Transitions followed during the last match (for bench.ts). */
   steps = 0;
 
   get states() {

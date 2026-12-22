@@ -19,7 +19,7 @@ export class KnowledgeGraph {
   private outEdges = new Map<string, Map<Relation, string[]>>();
   private inEdges = new Map<string, Map<Relation, string[]>>();
   private edgeCount = 0;
-  /** Edges read since the counter was last reset (for the Performance page). */
+  /** Edges read since the counter was last reset (for bench.ts). */
   touched = 0;
 
   get size() {

@@ -23,6 +23,7 @@ import { MaterialCommunityIcons } from '@/components/Icon';
 import { Header } from '@/components/Header';
 import { Carousel } from '@/components/Carousel';
 import { EventTicket } from '@/components/CampusLife';
+import { MiniMapBackground } from '@/components/place/MiniMapBackground';
 import { ParkingCard } from '@/components/place/ParkingCard';
 import { PLACE_THEMES, TILE_COLORS, type PlaceTheme } from '@/components/place/theme';
 import { upcomingEvents } from '@/data/campusLife';
@@ -647,40 +648,16 @@ function Skeleton({ lines }: { lines: number }) {
   );
 }
 
-/**
- * A small, non-interactive map of where the place is: OpenStreetMap tiles
- * around the point (3 x 3 at zoom 17), shifted so the point sits in the middle.
- */
+/** A small, non-interactive map of where the place is; the pin's tip marks the middle. */
 function MiniMap({ place, icon, color }: { place: CampusLocation; icon: IconName; color: string }) {
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const Z = 17;
-  const n = 2 ** Z;
-  const xt = ((place.lng + 180) / 360) * n;
-  const latRad = (place.lat * Math.PI) / 180;
-  const yt = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
-  const ix = Math.floor(xt);
-  const iy = Math.floor(yt);
-  const offX = size.w / 2 - (xt - ix) * 256;
-  const offY = size.h / 2 - (yt - iy) * 256;
-  const tiles = [];
-  for (let dy = -1; dy <= 1; dy++)
-    for (let dx = -1; dx <= 1; dx++)
-      tiles.push(
-        <Image
-          key={`${dx},${dy}`}
-          source={{ uri: `https://tile.openstreetmap.org/${Z}/${ix + dx}/${iy + dy}.png` }}
-          style={{ position: 'absolute', width: 256, height: 256, left: offX + dx * 256, top: offY + dy * 256 }}
-        />,
-      );
   return (
     <Pressable
       style={styles.miniMap}
-      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
       onPress={() => router.push(`/map?to=${place.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`Map showing where ${place.name} is. Opens the full map.`}
     >
-      {size.w > 0 && tiles}
+      <MiniMapBackground lat={place.lat} lng={place.lng} />
       <View style={styles.miniPin} pointerEvents="none">
         <View style={[styles.miniPinHead, { backgroundColor: color }]}>
           <MaterialCommunityIcons name={icon} size={18} color={colors.white} />

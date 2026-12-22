@@ -1,5 +1,5 @@
 // Native benchmark: k-d tree vs brute force at 100, 1,000, 10,000 and 100,000
-// points. Writes a CSV for the report and a JSON file the app's Performance page shows.
+// points. Writes a CSV for the report and a JSON copy of the results.
 // Run: make -C cpp bench
 #include <algorithm>
 #include <chrono>

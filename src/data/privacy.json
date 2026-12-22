@@ -1,0 +1,62 @@
+{
+  "updated": "December 22, 2026",
+  "contact": "https://github.com/ECHMAscript/RhodyFind/issues",
+  "sections": [
+    {
+      "title": "The short version",
+      "body": [
+        "RhodyFind has no accounts, no ads and no analytics, and we run no server that collects information about you. We don’t sell or share personal data. The app does contact a few outside services to draw maps and show live buses; they are listed below."
+      ]
+    },
+    {
+      "title": "Your location",
+      "body": [
+        "If you allow it, RhodyFind reads your location while you are using it, to show where you are, find the closest places and guide you along a route. It never reads your location in the background.",
+        "Distances and routes are worked out on your device. We don’t receive or keep your location. You can say no, or turn it off later in your device’s settings, and choose a starting place yourself.",
+        "On the website, a route that starts from your position has those coordinates in the page’s address, so the map can be reopened. If you share or bookmark that link, or reload the page, the coordinates go with it. Pick a building as the starting point if you don’t want that."
+      ]
+    },
+    {
+      "title": "Compass and motion",
+      "body": [
+        "During directions, your device’s compass turns the arrow the way you are facing. On the website, motion sensors also help notice when you stop. These readings stay on your device."
+      ]
+    },
+    {
+      "title": "Emily",
+      "body": [
+        "Emily is a built-in helper, not an online AI service. What you type to Emily is answered on your device, is not sent to us or anyone else, and is forgotten when you close or reload the app.",
+        "Emily and the health pages give general campus information, not medical advice. In an emergency, call 911."
+      ]
+    },
+    {
+      "title": "What is saved on your device",
+      "body": [
+        "On the website, the Health Services checklist remembers which boxes you ticked, in your browser’s storage. It never leaves your browser, and clearing the site’s data removes it. The phone app does not save the checklist."
+      ]
+    },
+    {
+      "title": "Outside services",
+      "body": [
+        "When RhodyFind loads something from another service, that service receives your internet (IP) address and basic device details, as with any website, and handles them under its own privacy policy:",
+        "Maps in the phone app: Apple Maps on iPhone and Google Maps on Android. They receive the area of the map you are viewing and may process your location to draw your position.",
+        "Maps on the website: OpenStreetMap, which receives the area of the map you are viewing.",
+        "Live shuttle times: TransLoc, the service URI’s shuttles use. We ask it for all routes and buses, and don’t send it your location.",
+        "The website itself: GitHub Pages hosts it, and Google Fonts supplies lettering for some menu pages.",
+        "Links to other sites and apps open under those sites’ own policies."
+      ]
+    },
+    {
+      "title": "Children",
+      "body": [
+        "RhodyFind is made for university students, staff and visitors. It is not directed at children under 13, and we don’t knowingly collect information from them."
+      ]
+    },
+    {
+      "title": "Changes and contact",
+      "body": [
+        "If this policy changes, the new version will be posted here with a new date. For questions, open an issue on RhodyFind’s GitHub page. Issues are public, so please don’t include private information."
+      ]
+    }
+  ]
+}

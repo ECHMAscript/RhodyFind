@@ -29,9 +29,11 @@ createServer(async (req, res) => {
     res.writeHead(302, { location: base + '/' }).end();
     return;
   }
-  const rel = normalize(path.slice(base.length)).replace(/^\/+/, '') || 'index.html';
+  const asked = normalize(path.slice(base.length)).replace(/^\/+/, '');
+  // A folder opens its index.html ("/privacy/"), as on GitHub Pages.
+  const rel = asked === '' || asked.endsWith('/') ? asked + 'index.html' : asked;
   try {
-    const body = await readFile(new URL(rel.endsWith('/') ? rel + 'index.html' : rel, dist));
+    const body = await readFile(new URL(rel, dist));
     res.writeHead(200, { 'content-type': types[extname(rel)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }).end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'text/html' }).end(await readFile(new URL('404.html', dist)));

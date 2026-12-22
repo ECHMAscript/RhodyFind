@@ -27,8 +27,8 @@ const TITLES: [RegExp, string][] = [
   [/^\/clubs/, 'Clubs & Events'],
   [/^\/health/, 'Health Services'],
   [/^\/shuttle/, 'URI Shuttle'],
-  [/^\/performance/, 'Performance'],
   [/^\/menu\//, 'Menu'],
+  [/^\/privacy/, 'Privacy & About'],
 ];
 
 export default function RootLayout() {
@@ -66,12 +66,12 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" options={{ title: 'RhodyFind' }} />
         <Stack.Screen name="map" options={{ title: 'Map · RhodyFind' }} />
-        <Stack.Screen name="performance" options={{ title: 'Performance · RhodyFind' }} />
         <Stack.Screen name="place/[id]" options={{ title: 'Place · RhodyFind' }} />
         <Stack.Screen name="menu/[id]" options={{ title: 'Menu · RhodyFind' }} />
         <Stack.Screen name="clubs" options={{ title: 'Clubs & Events · RhodyFind' }} />
         <Stack.Screen name="health" options={{ title: 'Health Services · RhodyFind' }} />
         <Stack.Screen name="shuttle" options={{ title: 'URI Shuttle · RhodyFind' }} />
+        <Stack.Screen name="privacy" options={{ title: 'Privacy & About · RhodyFind' }} />
       </Stack>
       {emily}
     </>
