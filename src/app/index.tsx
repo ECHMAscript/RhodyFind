@@ -439,11 +439,11 @@ function HealthCard({ mobile }: { mobile: boolean }) {
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={styles.healthTitle}>Health Services</Text>
         <View style={styles.healthStatus}>
-          <View style={[styles.healthDot, { backgroundColor: status.open ? '#0F8F7E' : '#D62839' }]} />
-          <Text style={[styles.healthState, { color: status.open ? '#0F8F7E' : '#D62839' }]}>{status.open ? 'Open now' : 'Closed now'}</Text>
-          <Text style={styles.rowSub} numberOfLines={1}>
-            {status.text}
-          </Text>
+          <View style={styles.healthNow}>
+            <View style={[styles.healthDot, { backgroundColor: status.open ? '#0F8F7E' : '#D62839' }]} />
+            <Text style={[styles.healthState, { color: status.open ? '#0F8F7E' : '#D62839' }]}>{status.open ? 'Open now' : 'Closed now'}</Text>
+          </View>
+          <Text style={[styles.rowSub, { flexShrink: 1 }]}>{status.text}</Text>
         </View>
         {!mobile && <Text style={styles.rowSub}>How to book, what’s open, new-student requirements, insurance and after-hours care.</Text>}
       </View>
@@ -567,7 +567,9 @@ const styles = StyleSheet.create({
   healthMobile: { padding: 14, gap: 12 },
   healthIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' },
   healthTitle: { fontSize: 19, fontWeight: '900', color: colors.navy },
-  healthStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // When it opens next drops to its own line on narrow phones, instead of running under the button.
+  healthStatus: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 1 },
+  healthNow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   healthDot: { width: 9, height: 9, borderRadius: 5 },
   healthState: { fontSize: 13, fontWeight: '900' },
   healthGo: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.navy },
