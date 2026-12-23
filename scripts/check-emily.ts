@@ -21,6 +21,7 @@ const check = (ok: boolean, msg: string) => {
   await (await import('../src/data/places/store')).loadAllDetails();
   const now = Date.parse('2026-12-07T15:00:00Z'); // a Monday, 10 a.m. in Kingston
   const ask = (q: string, memory = {}) => reply(q, { now, memory });
+  const about = (topic: object) => ({ turns: [{ said: '', topic }] });
   const show = (q: string) => {
     const r = ask(q).reply;
     return `${r.text.slice(0, 70)}${r.go ? ` [go ${JSON.stringify(r.go).slice(0, 60)}]` : ''}`;
@@ -54,9 +55,9 @@ const check = (ok: boolean, msg: string) => {
   check(/Yes/.test(bath.text) && /each floor/.test(bath.text) && !bath.go, `"does swan hall have a bathroom" → answered (${bath.text})`);
   const elev = ask('is there an elevator in swan hall?').reply;
   check(/has an elevator/.test(elev.text), `elevator question answered (${elev.text})`);
-  const follow = ask('does it have an elevator', { placeId: 'swan-hall' }).reply;
+  const follow = ask('does it have an elevator', about({ placeId: 'swan-hall' })).reply;
   check(/Swan Hall has an elevator/.test(follow.text), `follow-up "does it have an elevator" uses the last place (${follow.text})`);
-  const what = ask('what about tyler hall', { placeId: 'swan-hall', attr: 'bathroom' }).reply;
+  const what = ask('what about tyler hall', about({ placeId: 'swan-hall', attr: 'bathroom' })).reply;
   check(
     /Tyler/.test(what.text) && /bathroom/i.test(what.text) && !what.go,
     `"what about tyler hall" keeps the question (${what.text.slice(0, 80)})`,
@@ -184,6 +185,63 @@ const check = (ok: boolean, msg: string) => {
   );
   check(/^Dorms near Hope Commons:\n• Peck Hall/.test(hard('dorms near hope commons').text), 'dorms near a dining hall');
   check(hard('butterfield').actions?.length === 2 && !hard('butterfield').go, '"butterfield" asks: the dining hall or the dorm');
+
+  // Conversations: each message is read against what was just being discussed.
+  type Answer = ReturnType<typeof ask>['reply'];
+  const talk = (...said: string[]): Answer => {
+    let memory: ReturnType<typeof ask>['memory'] = {};
+    let last!: Answer;
+    for (const q of said) ({ reply: last, memory } = reply(q, { now: tue3pm, memory }));
+    return last;
+  };
+  const goes = (r: Answer) => (r.go as { placeId?: string } | undefined)?.placeId;
+  const follows = (said: string[], ok: (r: Answer) => boolean) => {
+    const r = talk(...said);
+    check(ok(r), `${said.map((q) => `“${q}”`).join(' → ')}: ${r.text.replace(/\n/g, ' ').slice(0, 90)}`);
+  };
+  const open = 'when does health services open?';
+  follows([open, 'where is it?'], (r) => /Health Services is at 6 Butterfield Road/.test(r.text) && !r.go);
+  follows([open, 'is it open tomorrow?'], (r) => /open 8 AM – 8 PM tomorrow/.test(r.text));
+  follows([open, 'is it open at 10pm?'], (r) => /^No, it’s closed at 10 PM/.test(r.text));
+  follows([open, 'whats their number'], (r) => /401-874-2246/.test(r.text));
+  follows([open, 'ok thanks', 'how do i get there'], (r) => goes(r) === 'health-services');
+  follows([open, 'where is it?', 'hours?'], (r) => /Potter Building/.test(r.text));
+  follows(['i have a headache', 'thanks, where is it'], (r) => /6 Butterfield Road/.test(r.text));
+  follows(['swan hall', 'where is it'], (r) => /60 Upper College Road/.test(r.text));
+  follows(['swan hall', 'is there parking near it'], (r) => /^Parking lots near Swan Hall/.test(r.text));
+  follows(['swan hall', 'any food nearby?'], (r) => /near Swan Hall/.test(r.text));
+  follows(['swan hall', 'is there coffee there'], (r) => /in Swan Hall/.test(r.text));
+  follows(['tyler hall', 'how far is it from hope commons'], (r) => /Tyler Hall is about .* from Hope Commons/.test(r.text));
+  follows(['swan hall', 'can dogs go in it'], (r) => /not sure about that for Swan Hall/.test(r.text));
+  // Lists.
+  follows(['coffee near swan hall', 'the second one'], (r) => goes(r) === '193-coffee');
+  follows(['coffee near swan hall', 'take me there'], (r) => /Which one/.test(r.text) && r.actions?.length === 3);
+  follows(['coffee near swan hall', 'which one is closest'], (r) => r.go?.kind === 'nearest');
+  follows(['coffee near swan hall', 'what about pizza?'], (r) => /^Pizza near Swan Hall/.test(r.text));
+  follows(['coffee near swan hall', 'what about near tyler hall'], (r) => /^Coffee near Tyler Hall/.test(r.text));
+  follows(['pizza near swan hall', 'are any of them open now?'], (r) => /^Pizza open right now near Swan Hall/.test(r.text));
+  follows(['pizza open after 11', 'where is it?'], (r) => /High 1 is at/.test(r.text));
+  // Events, clubs, the shuttle.
+  follows(['whats happening in the union this week', 'where is the first one', 'what about tomorrow?'], (r) =>
+    /^Events at Memorial Union tomorrow/.test(r.text),
+  );
+  follows(['when does rhody christian fellowship meet', 'tell me more about them'], (r) => /^Rhody Christian Fellowship/.test(r.text));
+  follows(['when is the next shuttle?', 'is it free'], (r) => /^Shuttle fares: Free/.test(r.text));
+  // Emily's own question keeps the one she was asked.
+  follows(
+    ['does butterfield have a bathroom', 'Butterfield Hall'],
+    (r) => /Butterfield Hall/.test(r.text) && /bathroom/.test(r.text) && !r.go,
+  );
+  // A change of subject is a change of subject: "it" never reaches back past it.
+  follows(['swan hall', 'closest bathroom', 'where is it'], (r) => /Which place do you mean/.test(r.text));
+  follows(['swan hall', 'im hungry', 'where is it'], (r) => !/Swan Hall/.test(r.text));
+  follows(['swan hall', 'when is the next shuttle?', 'where is it'], (r) => /Shuttle page/.test(r.text));
+  follows(['swan hall', 'where is tyler hall'], (r) => goes(r) === 'tyler');
+  follows(['swan hall', 'whats open now'], (r) => /^Places open right now/.test(r.text));
+  follows(['swan hall', 'bathroom'], (r) => r.go?.kind === 'nearest');
+  follows(['swan hall', 'hi'], (r) => /Hi|Hey|Hello/.test(r.text));
+  follows(['where is it?'], (r) => /Which place do you mean/.test(r.text));
+  follows([open, 'my friend is unconscious there'], (r) => /911/.test(r.text) && !/6 Butterfield/.test(r.text));
 
   // Each data structure does less work than the naive way, and every answer is fast.
   const { runEmilyBench }: typeof import('../src/features/emily/bench') = await import('../src/features/emily/bench');

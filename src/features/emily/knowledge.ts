@@ -429,7 +429,9 @@ const EXTRA_VOCAB = (
   'parking park bathroom restroom printer print library study eat hungry lunch dinner breakfast coffee elevator ' +
   'headache fever sick appointment pharmacy prescription immunization vaccine insurance doctor nurse ' +
   'inside within building floors classrooms address phone website history built dorm dorms dormitory dormitories residence residences ' +
-  'office offices class classes lecture'
+  'office offices class classes lecture ' +
+  // ...and words that refer back to the conversation.
+  'their them they first second third fourth last located location distance more details else'
 ).split(' ');
 
 let cached: Knowledge | undefined;

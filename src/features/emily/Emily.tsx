@@ -26,6 +26,7 @@ import { haversineMeters, type LatLng } from '@/lib/geo';
 import { findNearestByRoute } from '@/lib/nearestByRoute';
 import { findRoute } from '@/lib/routing/router';
 import { breakpoints, colors, radius, shadow } from '@/theme';
+import { remember, type Topic } from './context';
 import { GREETING, reply, type EmilyAction, type EmilyMemory, type EmilyReply } from './brain';
 import { loadAllDetails, prefetchDetails } from '@/data/places/store';
 import { knowledge } from './knowledge';
@@ -92,12 +93,18 @@ export default function Emily() {
   const turn = useRef(0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
+  // A button they tapped, or the closest place found, is now what "it" means.
+  const discussing = (topic: Topic) => {
+    memory.current = remember(memory.current, { said: '', topic });
+  };
+
   const say = (r: EmilyReply) => setMessages((m) => [...m, { id: nextId++, from: 'emily', reply: r }]);
 
   // Carries out a button or an automatic action.
   const run = async (a: EmilyAction) => {
     switch (a.kind) {
       case 'route': {
+        discussing({ placeId: a.placeId });
         if (a.fromId) {
           setOpen(false);
           openRoute(a.placeId, null, a.fromId);
@@ -118,6 +125,7 @@ export default function Emily() {
         const best = onCampus ? closest(here, a) : undefined;
         if (!best) {
           const some = (a.ids ? a.ids.map((id) => LOCATION_BY_ID[id]) : LOCATIONS.filter((l) => l.category === a.category)).slice(0, 5);
+          discussing({ places: some.map((l) => l.id) });
           say({
             text: here
               ? 'You look like you’re off campus, so I can’t tell which is closest. Here are some on campus:'
@@ -127,6 +135,7 @@ export default function Emily() {
           return;
         }
         const loc = best;
+        discussing({ placeId: loc.id });
         setOpen(false);
         router.push({
           pathname: '/map',
@@ -136,7 +145,10 @@ export default function Emily() {
         return;
       }
       case 'open':
-        if (a.href.startsWith('/place/')) prefetchDetails(a.href.slice(7));
+        if (a.href.startsWith('/place/')) {
+          prefetchDetails(a.href.slice(7));
+          discussing({ placeId: a.href.slice(7) });
+        }
         setOpen(false);
         router.push(a.href as never);
         return;

@@ -3,7 +3,9 @@
 import type { CampusLocation, Category } from '@/data/locations';
 import type { ClubEvent } from '@/data/campusLife';
 import { haversineMeters } from '@/lib/geo';
+import { HS } from '@/data/healthServices';
 import { searchTerms } from './bm25';
+import type { Topic } from './context';
 import { FOODS, HOURS, knowledge, openAt, type Feature, type Passage } from './knowledge';
 import { fmtMinute, type Frame } from './parse';
 import { STOP } from './text';
@@ -65,6 +67,12 @@ export function findPlaces(ask: FindAsk) {
 }
 
 export function findReply(ask: FindAsk, what: string): EmilyReply {
+  const { reply, shown } = findAnswer(ask, what);
+  return { ...reply, about: { places: shown.map((p) => p.id), find: { ask, what } } };
+}
+
+/** The answer, and the places it shows, in order. */
+function findAnswer(ask: FindAsk, what: string): { reply: EmilyReply; shown: CampusLocation[] } {
   const k = knowledge();
   const r = findPlaces(ask);
   const anchor = ask.anchor ? k.placeById.get(ask.anchor) : undefined;
@@ -76,8 +84,13 @@ export function findReply(ask: FindAsk, what: string): EmilyReply {
 
   if (!r.all.length)
     return {
-      text: `I don’t know of ${what}${where}.${ask.inside ? ' I can look a bit further out.' : ''}`,
-      actions: ask.inside ? [{ kind: 'ask', text: `${what} near ${k.placeById.get(ask.inside)?.name}`, label: 'Look nearby' }] : undefined,
+      reply: {
+        text: `I don’t know of ${what}${where}.${ask.inside ? ' I can look a bit further out.' : ''}`,
+        actions: ask.inside
+          ? [{ kind: 'ask', text: `${what} near ${k.placeById.get(ask.inside)?.name}`, label: 'Look nearby' }]
+          : undefined,
+      },
+      shown: [],
     };
 
   if (ask.frame.open) {
@@ -90,13 +103,19 @@ export function findReply(ask: FindAsk, what: string): EmilyReply {
       : '';
     if (!r.open.length)
       return {
-        text: `I don’t know of ${what}${where} open ${when}.${r.closed.length ? ` ${list(r.closed.slice(0, 3).map(label))} ${r.closed.length === 1 ? 'is' : 'are'} closed then.` : ''}${unknownNote}`,
-        actions: routes(r.unknown),
+        shown: r.unknown.slice(0, 3),
+        reply: {
+          text: `I don’t know of ${what}${where} open ${when}.${r.closed.length ? ` ${list(r.closed.slice(0, 3).map(label))} ${r.closed.length === 1 ? 'is' : 'are'} closed then.` : ''}${unknownNote}`,
+          actions: routes(r.unknown),
+        },
       };
     const What = `${what[0].toUpperCase()}${what.slice(1)}`;
     return {
-      text: `${What} open ${when}${where}:\n${lines.join('\n')}${unknownNote ? `\n${unknownNote.trim()}` : ''}`,
-      actions: routes(r.open.map((o) => o.place)),
+      shown: r.open.slice(0, 4).map((o) => o.place),
+      reply: {
+        text: `${What} open ${when}${where}:\n${lines.join('\n')}${unknownNote ? `\n${unknownNote.trim()}` : ''}`,
+        actions: routes(r.open.map((o) => o.place)),
+      },
     };
   }
 
@@ -106,7 +125,7 @@ export function findReply(ask: FindAsk, what: string): EmilyReply {
   const actions: EmilyAction[] = anchor
     ? routes(top)
     : [{ kind: 'nearest', ids: r.all.map((p) => p.id), label: 'Closest to me' }, ...routes(top)];
-  return { text: `${what[0].toUpperCase()}${what.slice(1)}${where}:\n${lines.join('\n')}${more}`, actions };
+  return { reply: { text: `${what[0].toUpperCase()}${what.slice(1)}${where}:\n${lines.join('\n')}${more}`, actions }, shown: top };
 }
 
 // ------------------------------------------------------------------ Events
@@ -114,7 +133,7 @@ export function findReply(ask: FindAsk, what: string): EmilyReply {
 // Made once: building a date formatter is slow (about 0.1 ms each).
 const DAY_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
 const TIME_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-const eventTime = (e: ClubEvent) => {
+export const eventTime = (e: ClubEvent) => {
   const d = new Date(e.start);
   const day = DAY_FMT.format(d);
   const time = TIME_FMT.format(d).replace(':00', '');
@@ -163,14 +182,16 @@ export function eventsReply(ask: { place?: string; club?: string; freeFood: bool
   const kind = ask.freeFood ? 'Events with free food' : 'Events';
   const when = ask.frame.window.label;
   const actions: EmilyAction[] = [{ kind: 'open', href: '/clubs', label: 'All events' }];
+  const about = { events: { ids: found.slice(0, 4).map((e) => e.id), place: ask.place, club: ask.club, freeFood: ask.freeFood } };
   if (!found.length)
     return {
+      about,
       text: `I don’t see any ${kind.toLowerCase()}${at}${by} ${when}. My event list comes from URInvolved, so the Clubs & Events page has the latest.`,
       actions,
     };
   const lines = found.slice(0, 4).map((e) => `• ${eventTime(e)}: ${e.name}${ask.place ? '' : ` (${e.location})`}`);
   const more = found.length > 4 ? `\n…and ${found.length - 4} more.` : '';
-  return { text: `${kind}${at}${by} ${when}:\n${lines.join('\n')}${more}`, actions };
+  return { text: `${kind}${at}${by} ${when}:\n${lines.join('\n')}${more}`, actions, about };
 }
 
 export function clubReply(clubId: string, frame: Frame): EmilyReply {
@@ -184,6 +205,7 @@ export function clubReply(clubId: string, frame: Frame): EmilyReply {
   return {
     text: `${club.name}: ${club.summary}${next ? `\nNext event: ${next.name}, ${eventTime(next)}.` : ''}`,
     actions: [{ kind: 'open', href: `/clubs?tab=clubs&club=${clubId}`, label: 'See the club' }],
+    about: { clubId },
   };
 }
 
@@ -246,6 +268,7 @@ export function priceReply(words: string[], ask: { place?: string; foods: string
   const lead = ask.frame.cheapest ? 'The cheapest I can find:' : 'From the menus I have:';
   const placesShown = [...new Set(shown.map((d) => d.placeId!))];
   return {
+    about: { places: placesShown },
     text: `${lead}\n${lines.join('\n')}\nPrices are from the menu boards and can change.`,
     actions: placesShown.slice(0, 2).map((p) => ({ kind: 'open', href: `/menu/${p}`, label: `${k.placeById.get(p)?.name} menu` })),
   };
@@ -273,7 +296,17 @@ export function searchReply(words: string[], only?: Passage['kind']): EmilyReply
     return {
       text: `${where} has ${d.title.split(' · ')[0]}${d.price !== undefined ? ` ($${d.price.toFixed(2)})` : ''}.${d.text && d.text !== d.title ? ` ${firstSentences(d.text, 1)}` : ''}`,
       actions: [d.action, { kind: 'route', placeId: d.placeId!, label: 'Directions' }],
+      about: { placeId: d.placeId },
     };
   }
-  return { text: `${d.title}: ${firstSentences(d.text, 3)}`, actions: [d.action] };
+  const clubId = d.action.kind === 'open' ? /[?&]club=([^&]+)/.exec(d.action.href)?.[1] : undefined;
+  const about: Topic =
+    d.kind === 'health'
+      ? { placeId: HS.placeId }
+      : d.kind === 'shuttle'
+        ? { page: 'shuttle' }
+        : clubId
+          ? { clubId }
+          : { placeId: d.placeId };
+  return { text: `${d.title}: ${firstSentences(d.text, 3)}`, actions: [d.action], about };
 }

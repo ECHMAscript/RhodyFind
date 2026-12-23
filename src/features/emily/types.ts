@@ -1,4 +1,5 @@
 import type { Category } from '@/data/locations';
+import type { Topic } from './context';
 
 export type EmilyAction =
   /** Open the map with walking directions to a place. */
@@ -19,4 +20,6 @@ export type EmilyReply = {
   actions?: EmilyAction[];
   /** An action to carry out right away (the person asked to be taken somewhere). */
   go?: EmilyAction;
+  /** What it's about, for follow-ups. */
+  about?: Topic;
 };
