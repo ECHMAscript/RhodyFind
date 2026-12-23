@@ -6,12 +6,15 @@ import { CATEGORY_META, URI_CENTER } from '@/data/locations';
 import { PARKING_AREAS, PARKING_KIND_META } from '@/data/parking';
 import type { LatLng } from '@/lib/geo';
 import { colors } from '@/theme';
+import { RouteReveal } from './RouteReveal';
 import type { CampusMapProps } from './types';
 
 const toCoord = (p: LatLng) => ({ latitude: p.lat, longitude: p.lng });
 
 // Native (iOS/Android) map. The web build uses CampusMap.web.tsx instead.
 const FOLLOW_ZOOM = 18;
+const ROUTE_COLOR = '#1F5FD1';
+const ROUTE_WIDTH = 6;
 
 export const CampusMap = memo(function CampusMap({
   places,
@@ -27,7 +30,7 @@ export const CampusMap = memo(function CampusMap({
   bottomInset = 0,
   showParking = false,
   compass,
-  revealMode: _revealMode,
+  revealMode,
   snapTo: _snapTo,
 }: CampusMapProps) {
   const user = userFix?.position;
@@ -40,6 +43,10 @@ export const CampusMap = memo(function CampusMap({
   const followUser = follow ? user : undefined;
   const ref = useRef<MapView>(null);
   const following = useRef(false);
+  // While a new route draws itself in, the reveal draws its own copy of the line.
+  const [revealing, setRevealing] = useState(false);
+  // Told whenever the map moves: the reveal lines up with it only while it's still.
+  const [moveListeners] = useState(() => new Set<() => void>());
 
   // Live navigation: keep the camera on the user, zooming in on the first fix only.
   useEffect(() => {
@@ -68,70 +75,83 @@ export const CampusMap = memo(function CampusMap({
     [route, from?.lat, from?.lng, to?.lat, to?.lng],
   );
   const highlightPath = useMemo(() => highlight?.map(toCoord), [highlight]);
+  const line = useMemo(() => path?.map((p) => ({ lat: p.latitude, lng: p.longitude })), [path]);
 
   return (
-    <MapView
-      // Covered strip at the bottom (the directions sheet): the map centers and
-      // fits within the part above it.
-      mapPadding={{ top: 0, right: 0, bottom: bottomInset, left: 0 }}
-      ref={ref}
-      style={StyleSheet.absoluteFill}
-      initialRegion={{ latitude: URI_CENTER.lat, longitude: URI_CENTER.lng, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
-      showsUserLocation={!user}
-      showsPointsOfInterests={false}
-      onPanDrag={followUser ? onUserPan : undefined}
-    >
-      {showParking &&
-        PARKING_AREAS.map((a) => (
-          <Polygon
-            key={a.id}
-            coordinates={a.outline.map(toCoord)}
-            strokeColor={PARKING_KIND_META[a.kind].color}
-            strokeWidth={a.lot ? 3 : 1.5}
-            fillColor={`${PARKING_KIND_META[a.kind].color}${a.lot ? '66' : '38'}`}
-          />
-        ))}
-      {places.map((p) => (
-        <Marker
-          key={p.id}
-          coordinate={{ latitude: p.lat, longitude: p.lng }}
-          title={p.name}
-          description={p.subtitle}
-          onPress={() => onPlacePress?.(p)}
-          tracksViewChanges={false}
-        >
-          <View style={[styles.badge, p.major && styles.badgeMajor]}>
-            <MaterialCommunityIcons
-              name={p.icon ?? CATEGORY_META[p.category].icon}
-              size={p.major ? 20 : 16}
-              color={p.major ? colors.white : colors.navy}
+    <View style={StyleSheet.absoluteFill}>
+      <MapView
+        // Covered strip at the bottom (the directions sheet): the map centers and
+        // fits within the part above it.
+        mapPadding={{ top: 0, right: 0, bottom: bottomInset, left: 0 }}
+        ref={ref}
+        style={StyleSheet.absoluteFill}
+        initialRegion={{ latitude: URI_CENTER.lat, longitude: URI_CENTER.lng, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
+        showsUserLocation={!user}
+        showsPointsOfInterests={false}
+        onRegionChange={revealMode ? () => moveListeners.forEach((heard) => heard()) : undefined}
+        onPanDrag={followUser ? onUserPan : undefined}
+      >
+        {showParking &&
+          PARKING_AREAS.map((a) => (
+            <Polygon
+              key={a.id}
+              coordinates={a.outline.map(toCoord)}
+              strokeColor={PARKING_KIND_META[a.kind].color}
+              strokeWidth={a.lot ? 3 : 1.5}
+              fillColor={`${PARKING_KIND_META[a.kind].color}${a.lot ? '66' : '38'}`}
             />
-          </View>
-        </Marker>
-      ))}
+          ))}
+        {places.map((p) => (
+          <Marker
+            key={p.id}
+            coordinate={{ latitude: p.lat, longitude: p.lng }}
+            title={p.name}
+            description={p.subtitle}
+            onPress={() => onPlacePress?.(p)}
+            tracksViewChanges={false}
+          >
+            <View style={[styles.badge, p.major && styles.badgeMajor]}>
+              <MaterialCommunityIcons
+                name={p.icon ?? CATEGORY_META[p.category].icon}
+                size={p.major ? 20 : 16}
+                color={p.major ? colors.white : colors.navy}
+              />
+            </View>
+          </Marker>
+        ))}
 
-      {path && <Polyline coordinates={path} strokeColor={highlightPath ? 'rgba(31,95,209,0.35)' : '#1F5FD1'} strokeWidth={6} />}
-      {highlightPath && <Polyline coordinates={highlightPath} strokeColor={colors.navy} strokeWidth={8} />}
-      {from && <Marker coordinate={toCoord(from)} pinColor={colors.keaney} />}
-      {to && <Marker coordinate={toCoord(to)} pinColor={colors.danger} />}
-      {user && (
-        <Marker
-          // tracksViewChanges is off, so swap the marker when the dot becomes an arrow.
-          key={heading === undefined ? 'user-dot' : 'user-arrow'}
-          coordinate={toCoord(user)}
-          anchor={{ x: 0.5, y: 0.5 }}
-          flat
-          rotation={heading ?? 0}
-          tracksViewChanges={false}
-        >
-          {heading === undefined ? (
-            <View style={styles.user} />
-          ) : (
-            <MaterialCommunityIcons name="navigation" size={30} color="#1F5FD1" />
-          )}
-        </Marker>
+        {path && !revealing && (
+          <Polyline coordinates={path} strokeColor={highlightPath ? 'rgba(31,95,209,0.35)' : ROUTE_COLOR} strokeWidth={ROUTE_WIDTH} />
+        )}
+        {highlightPath && <Polyline coordinates={highlightPath} strokeColor={colors.navy} strokeWidth={8} />}
+        {from && <Marker coordinate={toCoord(from)} pinColor={colors.keaney} />}
+        {to && <Marker coordinate={toCoord(to)} pinColor={colors.danger} />}
+        {user && (
+          <Marker
+            // tracksViewChanges is off, so swap the marker when the dot becomes an arrow.
+            key={heading === undefined ? 'user-dot' : 'user-arrow'}
+            coordinate={toCoord(user)}
+            anchor={{ x: 0.5, y: 0.5 }}
+            flat
+            rotation={heading ?? 0}
+            tracksViewChanges={false}
+          >
+            {heading === undefined ? <View style={styles.user} /> : <MaterialCommunityIcons name="navigation" size={30} color="#1F5FD1" />}
+          </Marker>
+        )}
+      </MapView>
+      {line && revealMode && !highlightPath && (
+        <RouteReveal
+          map={ref}
+          moveListeners={moveListeners}
+          positions={line}
+          mode={revealMode}
+          color={ROUTE_COLOR}
+          width={ROUTE_WIDTH}
+          onActiveChange={setRevealing}
+        />
       )}
-    </MapView>
+    </View>
   );
 });
 

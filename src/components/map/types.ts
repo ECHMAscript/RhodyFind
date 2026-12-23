@@ -34,7 +34,7 @@ export type CampusMapProps = {
   bottomInset?: number;
   /**
    * Planning (not navigating): a new route draws itself in and a traveler for
-   * this mode races along it (web).
+   * this mode races along it.
    */
   revealMode?: TravelMode;
   /** The route ahead while the user is on it: the live dot is drawn on it (GPS runs a few meters to the side). */

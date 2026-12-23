@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { angleDelta } from '@/lib/heading';
-import type { LatLng, TravelMode } from '@/lib/geo';
+import type { TravelMode } from '@/lib/geo';
 import { MOVERS, pose } from './movers';
+import { DRAW_MS, FADE_MS, HOLD_MS, lengthMeters, plan, STRIDE_HZ, TRAIL_OPACITY, tripMs } from './revealPlan';
 
 /**
  * When a new route appears, it isn't just shown: it draws itself from the
@@ -23,20 +23,6 @@ import { MOVERS, pose } from './movers';
 
 // Timeline (ms).
 const SETTLE_WAIT = 700; // longest wait for the map to finish framing the route
-const DRAW_MS = 1200;
-const HOLD_MS = 450;
-const FADE_MS = 320;
-// The trip, in ms: quick, longer for longer routes.
-const tripMs = (meters: number) => Math.min(3400, Math.max(1600, 1300 + meters * 2.2));
-// Corners: slow to this share of full speed, starting this many meters out.
-const CORNER_SPEED = 0.45;
-const CORNER_REACH_M = 9;
-// Behind the traveler, the route at this opacity (the demo uses 25% on a dark
-// map; our map is light, so a little more keeps it readable).
-const TRAIL_OPACITY = 0.35;
-// Stride cycles per second at full speed (the runner's legs, the wheels).
-const STRIDE_HZ: Record<TravelMode, number> = { walk: 3.4, skate: 1.1, bike: 2.2, drive: 0 };
-
 /** cubic-bezier(x1, y1, x2, y2) easing, solved for y at x by Newton steps. */
 function bezier(x1: number, y1: number, x2: number, y2: number) {
   const cx = 3 * x1;
@@ -62,57 +48,6 @@ function bezier(x1: number, y1: number, x2: number, y2: number) {
 }
 const DRAW_EASE = bezier(0.45, 0, 0.2, 1);
 const easeOut = bezier(0.22, 1, 0.36, 1);
-
-const M_LAT = 110540;
-
-/**
- * The route resampled every meter, with the time at which the traveler reaches
- * each sample: slower near corners, scaled so the whole trip takes `ms`.
- */
-function plan(positions: LatLng[], ms: number) {
-  const kx = 111320 * Math.cos((positions[0].lat * Math.PI) / 180);
-  const xy = positions.map((p) => [(p.lng - positions[0].lng) * kx, (p.lat - positions[0].lat) * M_LAT]);
-  // Resample at 1 m.
-  const pts: number[][] = [xy[0]];
-  for (let i = 1; i < xy.length; i++) {
-    const [ax, ay] = xy[i - 1];
-    const [bx, by] = xy[i];
-    const len = Math.hypot(bx - ax, by - ay);
-    for (let d = 1; d <= len; d++) pts.push([ax + ((bx - ax) * d) / len, ay + ((by - ay) * d) / len]);
-  }
-  pts.push(xy[xy.length - 1]);
-  const n = pts.length;
-  const at = (i: number) => pts[Math.max(0, Math.min(n - 1, i))];
-  const bearing = (a: number[], b: number[]) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
-  // How sharply the path turns at each sample, looking 5 m either way (so
-  // small kinks in the map data don't count as corners).
-  const turn = pts.map((_, i) => Math.abs(angleDelta(bearing(at(i - 5), at(i)), bearing(at(i), at(i + 5)))));
-  const speed = pts.map((_, i) => {
-    let f = 1;
-    for (let j = Math.max(0, i - CORNER_REACH_M); j <= Math.min(n - 1, i + CORNER_REACH_M); j++) {
-      const sharp = Math.min(1, turn[j] / 80);
-      const near = 1 - Math.abs(i - j) / (CORNER_REACH_M + 1);
-      f = Math.min(f, 1 - (1 - CORNER_SPEED) * sharp * near);
-    }
-    return f;
-  });
-  // Time to each sample at unit speed, then scaled to the trip length.
-  const time = [0];
-  for (let i = 1; i < n; i++) time.push(time[i - 1] + 1 / ((speed[i - 1] + speed[i]) / 2));
-  const scale = ms / time[n - 1];
-  for (let i = 0; i < n; i++) time[i] *= scale;
-  const toLatLng = (p: number[]): L.LatLngTuple => [positions[0].lat + p[1] / M_LAT, positions[0].lng + p[0] / kx];
-  return { pts, time, speed, n, toLatLng, at, bearing };
-}
-
-function lengthMeters(positions: LatLng[]) {
-  let m = 0;
-  const kx = 111320 * Math.cos((positions[0].lat * Math.PI) / 180);
-  for (let i = 1; i < positions.length; i++) {
-    m += Math.hypot((positions[i].lng - positions[i - 1].lng) * kx, (positions[i].lat - positions[i - 1].lat) * M_LAT);
-  }
-  return m;
-}
 
 const HALO_CSS = `@keyframes rf-halo{0%{transform:scale(.35);opacity:.55}100%{transform:scale(2.6);opacity:0}}
 .rf-halo{position:absolute;inset:0;border-radius:50%;background:#1F5FD1;animation:rf-halo 1.6s cubic-bezier(.22,1,.36,1) infinite}

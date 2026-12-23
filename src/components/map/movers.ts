@@ -1,13 +1,13 @@
 import type { TravelMode } from '@/lib/geo';
 
 /**
- * The little traveler that races along a new route (RouteReveal.web.tsx),
+ * The little traveler that races along a new route (RouteReveal),
  * one per travel mode, as inline SVG. The car is seen from above and
  * turns to point along the road; the runner, skater and cyclist are side views
  * that face the way they're heading, with limbs posed every frame.
  *
  * All original drawings. Parts that move carry a data-part attribute and are
- * posed by `pose()`, which only sets transforms (no re-rendering).
+ * posed by `pose()` on the web, or drawn posed by `posedSvg()` in the phone app.
  */
 export type Mover = {
   /** SVG markup, drawn facing up (top-down) or right (side view). */
@@ -90,48 +90,72 @@ export const MOVERS: Record<TravelMode, Mover> = {
   drive: { svg: CAR, width: 22, height: 41, topDown: true },
 };
 
-const rot = (el: Element | null, deg: number, cx: number, cy: number) => el?.setAttribute('transform', `rotate(${deg.toFixed(1)} ${cx} ${cy})`);
+type Pose = { parts: Record<string, [deg: number, cx: number, cy: number]>; lift: number };
 
-/** Poses the mover's moving parts for a stride phase (radians). */
-export function pose(root: Element, mode: TravelMode, phase: number) {
-  const q = (name: string) => root.querySelector(`[data-part="${name}"]`);
+/** Where the moving parts are at a stride phase (radians): each part's turn about its joint, and the body's lift in px. */
+function poseAt(mode: TravelMode, phase: number): Pose {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   switch (mode) {
-    case 'walk': {
+    case 'walk':
       // Thighs swing ±40°, knees fold most on the back-swing, arms counter-swing.
-      rot(q('legFront'), 40 * s, 24, 27);
-      rot(q('legBack'), -40 * s, 24, 27);
-      rot(q('shinFront'), 10 + 55 * Math.max(0, -s), 24, 36);
-      rot(q('shinBack'), 10 + 55 * Math.max(0, s), 24, 36);
-      rot(q('armFront'), -45 * s, 27, 16);
-      rot(q('armBack'), 45 * s, 27, 16);
-      rot(q('foreFront'), -70, 27, 23);
-      rot(q('foreBack'), -70, 27, 23);
-      root.querySelector('svg')?.setAttribute('style', `transform: translateY(${(-1.5 * Math.abs(c)).toFixed(2)}px)`);
-      break;
-    }
+      return {
+        parts: {
+          legFront: [40 * s, 24, 27],
+          legBack: [-40 * s, 24, 27],
+          shinFront: [10 + 55 * Math.max(0, -s), 24, 36],
+          shinBack: [10 + 55 * Math.max(0, s), 24, 36],
+          armFront: [-45 * s, 27, 16],
+          armBack: [45 * s, 27, 16],
+          foreFront: [-70, 27, 23],
+          foreBack: [-70, 27, 23],
+        },
+        lift: 1.5 * Math.abs(c),
+      };
     case 'skate': {
       // One push every cycle: the back leg kicks down and back, then glides.
       const kick = Math.max(0, s);
-      rot(q('legBack'), 25 * kick, 25, 26);
-      rot(q('shinBack'), -20 * kick, 20, 33);
-      rot(q('armBack'), -15 * s, 27, 16);
-      rot(q('armFront'), 12 * s, 28, 16);
-      break;
+      return {
+        parts: { legBack: [25 * kick, 25, 26], shinBack: [-20 * kick, 20, 33], armBack: [-15 * s, 27, 16], armFront: [12 * s, 28, 16] },
+        lift: 0,
+      };
     }
     case 'bike': {
       const deg = (phase * 180) / Math.PI;
-      rot(q('wheelBack'), deg * 2, 13, 37);
-      rot(q('wheelFront'), deg * 2, 43, 37);
-      rot(q('crank'), deg, 26, 37);
-      rot(q('legFront'), 14 * s, 23, 21);
-      rot(q('legBack'), -14 * s, 23, 21);
-      rot(q('shinFront'), 18 * c, 29, 30);
-      rot(q('shinBack'), -18 * c, 29, 30);
-      break;
+      return {
+        parts: {
+          wheelBack: [deg * 2, 13, 37],
+          wheelFront: [deg * 2, 43, 37],
+          crank: [deg, 26, 37],
+          legFront: [14 * s, 23, 21],
+          legBack: [-14 * s, 23, 21],
+          shinFront: [18 * c, 29, 30],
+          shinBack: [-18 * c, 29, 30],
+        },
+        lift: 0,
+      };
     }
     default:
-      break;
+      return { parts: {}, lift: 0 };
   }
+}
+
+const rotate = ([deg, cx, cy]: [number, number, number]) => `rotate(${deg.toFixed(1)} ${cx} ${cy})`;
+
+/** Web: poses the mover's moving parts, already on the page. */
+export function pose(root: Element, mode: TravelMode, phase: number) {
+  const { parts, lift } = poseAt(mode, phase);
+  for (const name in parts) root.querySelector(`[data-part="${name}"]`)?.setAttribute('transform', rotate(parts[name]));
+  if (mode === 'walk') root.querySelector('svg')?.setAttribute('style', `transform: translateY(${(-lift).toFixed(2)}px)`);
+}
+
+/** Phone: the mover's drawing with its parts already posed. */
+export function posedSvg(mode: TravelMode, phase: number): string {
+  const { parts, lift } = poseAt(mode, phase);
+  const svg = MOVERS[mode].svg.replace(/data-part="(\w+)"/g, (_, name: string) =>
+    parts[name] ? `transform="${rotate(parts[name])}"` : '',
+  );
+  if (!lift) return svg;
+  const open = svg.indexOf('>') + 1;
+  return `${svg.slice(0, open)}<g transform="translate(0 ${(-lift).toFixed(2)})">${svg.slice(open, svg.lastIndexOf('</svg>'))}</g></svg>`;
 }
